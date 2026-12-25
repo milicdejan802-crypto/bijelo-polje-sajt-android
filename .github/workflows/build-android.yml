@@ -50,7 +50,7 @@ jobs:
         working-directory: appsrc/bijelo_polje_sajt
         env:
           SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
         run: |
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
@@ -62,3 +62,4 @@ jobs:
           name: bijelo-polje-sajt-dijagnostika
           path: appsrc/bijelo_polje_sajt/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+

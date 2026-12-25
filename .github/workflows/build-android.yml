@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Bijelo_Polje_Sajt_flutter_starter.zip'
+      - 'Bijelo_Polje_Sajt_Dijagnostika.zip'
       - '.github/workflows/build-android.yml'
 
 permissions:
@@ -14,6 +14,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -30,11 +31,11 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Extract Flutter project
+      - name: Extract diagnostic Flutter project
         run: |
-          test -f Bijelo_Polje_Sajt_flutter_starter.zip
+          test -f Bijelo_Polje_Sajt_Dijagnostika.zip
           mkdir -p appsrc
-          unzip -q Bijelo_Polje_Sajt_flutter_starter.zip -d appsrc
+          unzip -q Bijelo_Polje_Sajt_Dijagnostika.zip -d appsrc
           test -f appsrc/bijelo_polje_sajt/pubspec.yaml
 
       - name: Generate Android platform files
@@ -49,7 +50,7 @@ jobs:
         working-directory: appsrc/bijelo_polje_sajt
         env:
           SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
@@ -58,6 +59,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bijelo-polje-sajt-android-apk
+          name: bijelo-polje-sajt-dijagnostika
           path: appsrc/bijelo_polje_sajt/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error

@@ -1,4 +1,3 @@
-
 name: Build Bijelo Polje sajt Android APK
 
 on:
@@ -31,23 +30,32 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Extract diagnostic Flutter project
+      - name: Extract Flutter project
         run: |
           test -f Bijelo_Polje_Sajt_Dijagnostika.zip
           mkdir -p appsrc
           unzip -q Bijelo_Polje_Sajt_Dijagnostika.zip -d appsrc
-          test -f appsrc/bijelo_polje_sajt/pubspec.yaml
+          find appsrc -name pubspec.yaml
 
-      - name: Generate Android platform files
-        working-directory: appsrc/bijelo_polje_sajt
-        run: flutter create . --platforms=android --project-name=bijelo_polje_sajt
+      - name: Locate Flutter project
+        run: |
+          PROJECT_DIR=$(dirname "$(find appsrc -name pubspec.yaml | head -n 1)")
+          test -n "$PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Generate Android files
+        working-directory: appsrc
+        run: |
+          PROJECT_DIR=$(dirname "$(find . -name pubspec.yaml | head -n 1)")
+          cd "$PROJECT_DIR"
+          flutter create . --platforms=android --project-name=bijelo_polje_sajt
 
       - name: Install dependencies
-        working-directory: appsrc/bijelo_polje_sajt
+        working-directory: ${{ env.PROJECT_DIR }}
         run: flutter pub get
 
       - name: Build release APK
-        working-directory: appsrc/bijelo_polje_sajt
+        working-directory: ${{ env.PROJECT_DIR }}
         env:
           SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
@@ -59,7 +67,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bijelo-polje-sajt-dijagnostika
-          path: appsrc/bijelo_polje_sajt/build/app/outputs/flutter-apk/app-release.apk
+          name: bijelo-polje-sajt-android-apk
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
-

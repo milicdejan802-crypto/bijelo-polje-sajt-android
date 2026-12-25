@@ -1,0 +1,63 @@
+
+name: Build Bijelo Polje sajt Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'Bijelo_Polje_Sajt_flutter_starter.zip'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Extract Flutter project
+        run: |
+          test -f Bijelo_Polje_Sajt_flutter_starter.zip
+          mkdir -p appsrc
+          unzip -q Bijelo_Polje_Sajt_flutter_starter.zip -d appsrc
+          test -f appsrc/bijelo_polje_sajt/pubspec.yaml
+
+      - name: Generate Android platform files
+        working-directory: appsrc/bijelo_polje_sajt
+        run: flutter create . --platforms=android --project-name=bijelo_polje_sajt
+
+      - name: Install dependencies
+        working-directory: appsrc/bijelo_polje_sajt
+        run: flutter pub get
+
+      - name: Build release APK
+        working-directory: appsrc/bijelo_polje_sajt
+        env:
+          SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
+        run: |
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bijelo-polje-sajt-android-apk
+          path: appsrc/bijelo_polje_sajt/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

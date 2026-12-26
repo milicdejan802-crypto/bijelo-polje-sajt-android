@@ -14,6 +14,7 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -40,38 +41,111 @@ jobs:
 
       - name: Make slider tappable
         run: |
-          python3 -c 'import os; from pathlib import Path; p=Path(os.environ["PROJECT_DIR"])/"lib/main.dart"; s=p.read_text(); a="  Widget _slider(List<NewsItem> items) => Column(children: ["; b="  Widget _categoryPage() => RefreshIndicator("; start=s.index(a); end=s.index(b,start); new="""  Widget _slider(List<NewsItem> items) => Column(children: [
-    Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          final item = items[slide % items.length];
-          Navigator.push(context, MaterialPageRoute(builder: (_) => NewsDetailPage(item: item)));
-        },
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Stack(fit: StackFit.expand, children: [
-              _image(items[slide % items.length].imageUrl),
-              DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withOpacity(.88)]))),
-              Positioned(left: 16, right: 16, bottom: 18, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: red, borderRadius: BorderRadius.circular(4)), child: const Text("ISTAKNUTO", style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))),
-                const SizedBox(height: 8),
-                Text(items[slide % items.length].title, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19)),
-              ])),
-              Positioned(top: 8, right: 8, child: Row(children: List.generate(items.length, (i) => GestureDetector(onTap: () => setState(() => slide = i), child: Container(width: 8, height: 8, margin: const EdgeInsets.all(3), decoration: BoxDecoration(shape: BoxShape.circle, color: i == slide ? Colors.white : Colors.white54)))))),
-            ]),
-          ),
-        ),
-      ),
-    ),
-    const SizedBox(height: 8),
-    Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(items.length, (i) => TextButton(onPressed: () => setState(() => slide = i), child: Text("${i + 1}", style: TextStyle(color: i == slide ? red : Colors.grey, fontWeight: FontWeight.bold))))),
-  ]);
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
 
-  """; p.write_text(s[:start]+new+s[end:]); print("Slider updated")'
+          p = Path(os.environ["PROJECT_DIR"]) / "lib/main.dart"
+          s = p.read_text()
+
+          a = "  Widget _slider(List<NewsItem> items) => Column(children: ["
+          b = "  Widget _categoryPage() => RefreshIndicator("
+
+          if a not in s or b not in s:
+              raise SystemExit("Greska: Ne mogu pronaci slider metode u main.dart")
+
+          replacement = r'''  Widget _slider(List<NewsItem> items) => Column(children: [
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () {
+                  final item = items[slide % items.length];
+                  Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => NewsDetailPage(item: item),
+                  ));
+                },
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Stack(fit: StackFit.expand, children: [
+                      _image(items[slide % items.length].imageUrl),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Colors.black.withOpacity(.88)],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 16, right: 16, bottom: 18,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: red,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text('ISTAKNUTO',
+                                style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              items[slide % items.length].title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Positioned(
+                        top: 8, right: 8,
+                        child: Row(
+                          children: List.generate(items.length, (i) =>
+                            GestureDetector(
+                              onTap: () => setState(() => slide = i),
+                              child: Container(
+                                width: 8, height: 8, margin: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: i == slide ? Colors.white : Colors.white54,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(items.length, (i) =>
+                TextButton(
+                  onPressed: () => setState(() => slide = i),
+                  child: Text('${i + 1}',
+                    style: TextStyle(color: i == slide ? red : Colors.grey, fontWeight: FontWeight.bold)),
+                ),
+              ),
+            ),
+          ]);
+
+          '''
+
+          start = s.index(a)
+          end = s.index(b, start)
+          p.write_text(s[:start] + replacement + s[end:])
+          print("Slider uspjesno izmijenjen")
+          PY
 
       - name: Generate Android project
         run: |
@@ -88,12 +162,15 @@ jobs:
 
       - name: Build APK
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
         run: |
           flutter clean
           flutter pub get
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="https://lyzbuetjuyedeasaqfkf.supabase.co" \
-            --dart-define=SUPABASE_ANON_KEY="sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd"
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

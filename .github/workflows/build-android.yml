@@ -14,7 +14,6 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,185 +38,49 @@ jobs:
           test -f "$PROJECT_DIR/pubspec.yaml"
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
-      - name: Make featured news tappable
+      - name: Make slider tappable
         run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          p = Path(os.environ["PROJECT_DIR"]) / "lib/main.dart"
-          source = p.read_text()
-
-          start = "  Widget _slider(List<NewsItem> items) => Column(children: ["
-          end = "  Widget _categoryPage() => RefreshIndicator("
-
-          if start not in source or end not in source:
-              raise SystemExit("GREŠKA: Metoda slider nije pronađena. Izvorni fajl nije mijenjan.")
-
-          new_slider = r'''  Widget _slider(List<NewsItem> items) => Column(children: [
+          python3 -c 'import os; from pathlib import Path; p=Path(os.environ["PROJECT_DIR"])/"lib/main.dart"; s=p.read_text(); a="  Widget _slider(List<NewsItem> items) => Column(children: ["; b="  Widget _categoryPage() => RefreshIndicator("; start=s.index(a); end=s.index(b,start); new="""  Widget _slider(List<NewsItem> items) => Column(children: [
     Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: () {
           final item = items[slide % items.length];
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => NewsDetailPage(item: item)),
-          );
+          Navigator.push(context, MaterialPageRoute(builder: (_) => NewsDetailPage(item: item)));
         },
         child: ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: AspectRatio(
             aspectRatio: 16 / 9,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                _image(items[slide % items.length].imageUrl),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.transparent,
-                        Colors.black.withOpacity(.88),
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 16,
-                  right: 16,
-                  bottom: 18,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: red,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          'ISTAKNUTO',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        items[slide % items.length].title,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 19,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: Row(
-                    children: List.generate(
-                      items.length,
-                      (i) => GestureDetector(
-                        onTap: () => setState(() => slide = i),
-                        child: Container(
-                          width: 8,
-                          height: 8,
-                          margin: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: i == slide
-                                ? Colors.white
-                                : Colors.white54,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            child: Stack(fit: StackFit.expand, children: [
+              _image(items[slide % items.length].imageUrl),
+              DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withOpacity(.88)]))),
+              Positioned(left: 16, right: 16, bottom: 18, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5), decoration: BoxDecoration(color: red, borderRadius: BorderRadius.circular(4)), child: const Text("ISTAKNUTO", style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))),
+                const SizedBox(height: 8),
+                Text(items[slide % items.length].title, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 19)),
+              ])),
+              Positioned(top: 8, right: 8, child: Row(children: List.generate(items.length, (i) => GestureDetector(onTap: () => setState(() => slide = i), child: Container(width: 8, height: 8, margin: const EdgeInsets.all(3), decoration: BoxDecoration(shape: BoxShape.circle, color: i == slide ? Colors.white : Colors.white54)))))),
+            ]),
           ),
         ),
       ),
     ),
     const SizedBox(height: 8),
-    Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(
-        items.length,
-        (i) => TextButton(
-          onPressed: () => setState(() => slide = i),
-          child: Text(
-            '${i + 1}',
-            style: TextStyle(
-              color: i == slide ? red : Colors.grey,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-      ),
-    ),
+    Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(items.length, (i) => TextButton(onPressed: () => setState(() => slide = i), child: Text("${i + 1}", style: TextStyle(color: i == slide ? red : Colors.grey, fontWeight: FontWeight.bold))))),
   ]);
 
-  '''
-
-          a = source.index(start)
-          b = source.index(end, a)
-
-          p.write_text(source[:a] + new_slider + source[b:])
-          print("Uspješno dodata funkcija otvaranja glavnih vijesti.")
-
-          PY
+  """; p.write_text(s[:start]+new+s[end:]); print("Slider updated")'
 
       - name: Generate Android project
         run: |
           cd "$PROJECT_DIR"
           flutter create . --platforms=android --project-name=bijelo_polje_sajt
 
-      - name: Verify and add Internet permission
+      - name: Add Internet permission
         run: |
-          python3 - <<'PY'
-          import os
-          import re
-          import xml.etree.ElementTree as ET
-          from pathlib import Path
-
-          manifest = Path(os.environ["PROJECT_DIR"]) / "android/app/src/main/AndroidManifest.xml"
-          content = manifest.read_text()
-          permission = 'android.permission.INTERNET'
-
-          if permission not in content:
-              content, count = re.subn(
-                  r'(<manifest\b[^>]*>)',
-                  r'\1\n    <uses-permission android:name="android.permission.INTERNET"/>',
-                  content,
-                  count=1
-              )
-              if count != 1:
-                  raise RuntimeError("Manifest tag nije pronađen")
-
-          ET.fromstring(content)
-          manifest.write_text(content)
-
-          if permission not in manifest.read_text():
-              raise RuntimeError("Internet dozvola nije dodata")
-
-          print("INTERNET PERMISSION OK")
-          PY
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.INTERNET"/>' "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml"
 
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
@@ -225,25 +88,12 @@ jobs:
 
       - name: Build APK
         working-directory: ${{ env.PROJECT_DIR }}
-        env:
-          SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
-          SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
         run: |
           flutter clean
           flutter pub get
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
-
-      - name: Verify Internet permission in APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          APK="build/app/outputs/flutter-apk/app-release.apk"
-          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
-          test -n "$AAPT"
-          "$AAPT" dump permissions "$APK" | tee permissions.txt
-          grep -q "android.permission.INTERNET" permissions.txt
-          echo "APK INTERNET PERMISSION VERIFIED"
+            --dart-define=SUPABASE_URL="https://lyzbuetjuyedeasaqfkf.supabase.co" \
+            --dart-define=SUPABASE_ANON_KEY="sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

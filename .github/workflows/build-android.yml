@@ -636,6 +636,8 @@ jobs:
           print("Administracija je dodata u main.dart.")
           PY
           python /tmp/patch.py
+                    cp main.dart "$PROJECT_DIR/lib/main.dart"
+          echo "Nova administracija je kopirana u Flutter projekat."
 
       - name: Generate Android project
         run: |

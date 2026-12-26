@@ -147,6 +147,229 @@ jobs:
           print("Slider uspjesno izmijenjen")
           PY
 
+      - name: Add registration and role-based access
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          p = Path(os.environ["PROJECT_DIR"]) / "lib/main.dart"
+          s = p.read_text()
+
+          start = s.index("class AdminLoginPage")
+          end = s.index("class AdminDashboard", start)
+
+          replacement = r'''class AdminLoginPage extends StatefulWidget {
+            const AdminLoginPage({super.key});
+            @override
+            State<AdminLoginPage> createState() => _AdminLoginPageState();
+          }
+
+          class _AdminLoginPageState extends State<AdminLoginPage> {
+            final email = TextEditingController();
+            final password = TextEditingController();
+            bool busy = false;
+            bool registering = false;
+            String? error;
+            String? message;
+
+            @override
+            void dispose() {
+              email.dispose();
+              password.dispose();
+              super.dispose();
+            }
+
+            Future<void> register() async {
+              if (!backendReady) {
+                setState(() => error = 'Supabase nije povezan.');
+                return;
+              }
+              if (email.text.trim().isEmpty || password.text.length < 6) {
+                setState(() => error = 'Unesite e-mail i lozinku od najmanje 6 znakova.');
+                return;
+              }
+
+              setState(() {
+                busy = true;
+                error = null;
+                message = null;
+              });
+
+              try {
+                final result = await Supabase.instance.client.auth.signUp(
+                  email: email.text.trim(),
+                  password: password.text,
+                );
+
+                if (!mounted) return;
+                setState(() {
+                  message = result.session == null
+                    ? 'Registracija je uspješna. Potvrdite e-mail ako dobijete poruku. Nalog čeka odobrenje administratora.'
+                    : 'Registracija je uspješna. Vaš nalog čeka odobrenje administratora.';
+                  registering = false;
+                });
+              } catch (e) {
+                if (mounted) {
+                  setState(() => error = 'Registracija nije uspjela. Provjerite e-mail i pokušajte ponovo.');
+                }
+              } finally {
+                if (mounted) setState(() => busy = false);
+              }
+            }
+
+            Future<void> login() async {
+              if (!backendReady) {
+                setState(() => error = 'Supabase nije povezan.');
+                return;
+              }
+
+              setState(() {
+                busy = true;
+                error = null;
+                message = null;
+              });
+
+              try {
+                final client = Supabase.instance.client;
+                await client.auth.signInWithPassword(
+                  email: email.text.trim(),
+                  password: password.text,
+                );
+
+                final user = client.auth.currentUser;
+                if (user == null) throw Exception('Nalog nije pronađen.');
+
+                final profile = await client
+                  .from('profiles')
+                  .select('role,is_approved')
+                  .eq('id', user.id)
+                  .maybeSingle();
+
+                if (!mounted) return;
+
+                if (profile == null) {
+                  setState(() => error = 'Profil nije pronađen. Obratite se administratoru.');
+                  await client.auth.signOut();
+                  return;
+                }
+
+                final role = profile['role']?.toString() ?? '';
+                final approved = profile['is_approved'] == true;
+
+                if (!approved) {
+                  setState(() => message = 'Vaš nalog još nije odobren. Sačekajte odobrenje administratora.');
+                  await client.auth.signOut();
+                  return;
+                }
+
+                if (role == 'admin' || role == 'journalist') {
+                  Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => const AdminDashboard(),
+                  ));
+                } else if (role == 'reader') {
+                  setState(() => message = 'Vaš nalog je odobren. Vratite se na vijesti da biste koristili komentare.');
+                } else {
+                  setState(() => error = 'Ovaj nalog nema dozvolu za pristup.');
+                  await client.auth.signOut();
+                }
+              } catch (e) {
+                if (mounted) {
+                  setState(() => error = 'Prijava nije uspjela. Provjerite e-mail i lozinku.');
+                }
+              } finally {
+                if (mounted) setState(() => busy = false);
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) => Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Card(
+                  margin: const EdgeInsets.all(20),
+                  child: Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.admin_panel_settings, size: 52, color: red),
+                        const SizedBox(height: 8),
+                        Text(
+                          registering ? 'Registracija čitaoca' : 'Prijava',
+                          style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900),
+                        ),
+                        const SizedBox(height: 18),
+                        TextField(
+                          controller: email,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: const InputDecoration(
+                            labelText: 'E-mail',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: password,
+                          obscureText: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Lozinka',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        if (error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(error!, style: const TextStyle(color: red)),
+                          ),
+                        if (message != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(message!, style: const TextStyle(color: Colors.green)),
+                          ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton(
+                            onPressed: busy ? null : (registering ? register : login),
+                            child: Text(
+                              busy ? 'Sačekajte...' :
+                              (registering ? 'Registruj se' : 'Prijavi se'),
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: busy ? null : () => setState(() {
+                            registering = !registering;
+                            error = null;
+                            message = null;
+                          }),
+                          child: Text(
+                            registering
+                              ? 'Već imate nalog? Prijavite se'
+                              : 'Nemate nalog? Registrujte se',
+                          ),
+                        ),
+                        const Text(
+                          'Administraciji pristupaju samo odobreni administratori i novinari. Čitaoci moraju dobiti odobrenje administratora za komentarisanje.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          '''
+
+          s = s[:start] + replacement + s[end:]
+          p.write_text(s)
+          print("Registracija i provjera korisnickih uloga dodate.")
+          PY
+
       - name: Generate Android project
         run: |
           cd "$PROJECT_DIR"

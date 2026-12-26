@@ -1,0 +1,32 @@
+name: Dijagnostika Bijelo Polje sajta
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostika:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Preuzmi repozitorijum
+        uses: actions/checkout@v4
+
+      - name: Provjeri ZIP i Flutter kod
+        run: |
+          echo "=== SADRZAJ REPOZITORIJUMA ==="
+          ls -la
+
+          echo "=== PROVJERA ZIP FAJLA ==="
+          unzip -t Bijelo_Polje_Sajt_Dijagnostika.zip
+
+          echo "=== PRONALAZAK MAIN.DART ==="
+          unzip -Z1 Bijelo_Polje_Sajt_Dijagnostika.zip | grep 'lib/main.dart'
+
+          echo "=== PROVJERA FLUTTER PROJEKTA ==="
+          unzip -Z1 Bijelo_Polje_Sajt_Dijagnostika.zip | grep 'pubspec.yaml'
+
+      - name: Prikaži rezultat
+        run: echo "Dijagnostika završena"

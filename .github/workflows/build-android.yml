@@ -1,3 +1,4 @@
+
 name: Build Bijelo Polje sajt Android APK
 
 on:
@@ -43,28 +44,38 @@ jobs:
           cd "$PROJECT_DIR"
           flutter create . --platforms=android --project-name=bijelo_polje_sajt
 
-      - name: Add Android internet permission
+      - name: Verify and add Internet permission
         run: |
           python3 - <<'PY'
           import os
+          import re
+          import xml.etree.ElementTree as ET
           from pathlib import Path
 
           manifest = Path(os.environ["PROJECT_DIR"]) / "android/app/src/main/AndroidManifest.xml"
           content = manifest.read_text()
 
-          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+          permission = 'android.permission.INTERNET'
 
           if permission not in content:
-              content = content.replace(
-                  '<manifest ',
-                  '<manifest ',
-                  1
+              content, count = re.subn(
+                  r'(<manifest\b[^>]*>)',
+                  r'\1\n    <uses-permission android:name="android.permission.INTERNET"/>',
+                  content,
+                  count=1
               )
-              pos = content.find('>')
-              content = content[:pos+1] + '\n    ' + permission + content[pos+1:]
+              if count != 1:
+                  raise RuntimeError("Manifest tag nije pronađen")
 
+          ET.fromstring(content)
           manifest.write_text(content)
+
+          if permission not in manifest.read_text():
+              raise RuntimeError("Internet dozvola nije dodata")
+
+          print("ANDROID MANIFEST:")
           print(manifest.read_text())
+          print("INTERNET PERMISSION OK")
           PY
 
       - name: Install dependencies
@@ -77,9 +88,21 @@ jobs:
           SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
           SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
         run: |
+          flutter clean
+          flutter pub get
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - name: Verify Internet permission in APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)
+          test -n "$AAPT"
+          "$AAPT" dump permissions "$APK" | tee permissions.txt
+          grep -q "android.permission.INTERNET" permissions.txt
+          echo "APK INTERNET PERMISSION VERIFIED"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

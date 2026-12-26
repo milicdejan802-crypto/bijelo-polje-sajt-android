@@ -45,6 +45,752 @@ jobs:
           test -f main.dart
           cp main.dart "$PROJECT_DIR/lib/main.dart"
 
+      - name: Add complete administration and usernames
+        run: |
+          cat > /tmp/patch.py <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("main.dart")
+          source = path.read_text(encoding="utf-8")
+
+          source = source.replace(
+              "role == 'admin' || role == 'journalist'",
+              "role == 'admin'"
+          )
+
+          start = source.index("class AdminDashboard extends StatefulWidget {")
+          end = source.index("class NewsSearch extends SearchDelegate {")
+
+          replacement = r'''
+          class AdminDashboard extends StatefulWidget {
+            const AdminDashboard({super.key});
+            @override
+            State<AdminDashboard> createState() => _AdminDashboardState();
+          }
+          class _AdminDashboardState extends State<AdminDashboard> {
+            final title = TextEditingController();
+            final summary = TextEditingController();
+            final body = TextEditingController();
+            final image = TextEditingController();
+            bool checking = true;
+            bool saving = false;
+            bool usersLoading = false;
+            bool newsLoading = false;
+            bool categoriesLoading = false;
+            String? adminError;
+            String category = '';
+
+            List<Map<String, dynamic>> categories = [];
+            List<Map<String, dynamic>> allNews = [];
+            List<Map<String, dynamic>> pendingUsers = [];
+
+            @override
+            void initState() {
+              super.initState();
+              verifyAdmin();
+            }
+
+            Future<void> verifyAdmin() async {
+              try {
+                final user = db.auth.currentUser;
+                if (user == null) {
+                  throw Exception('Nijeste prijavljeni.');
+                }
+                final p = await db.from('profiles')
+                    .select('role, is_approved')
+                    .eq('id', user.id)
+                    .maybeSingle();
+
+                if (p == null ||
+                    p['role'] != 'admin' ||
+                    p['is_approved'] != true) {
+                  await db.auth.signOut();
+                  throw Exception('Samo administrator ima pristup.');
+                }
+                await Future.wait([
+                  loadCategories(),
+                  loadNews(),
+                  loadPendingUsers(),
+                ]);
+              } catch (e) {
+                adminError = '$e';
+              } finally {
+                if (mounted) setState(() => checking = false);
+              }
+            }
+
+            String makeSlug(String value) {
+              return value.toLowerCase().trim()
+                  .replaceAll('č', 'c')
+                  .replaceAll('ć', 'c')
+                  .replaceAll('ž', 'z')
+                  .replaceAll('š', 's')
+                  .replaceAll('đ', 'dj')
+                  .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+                  .replaceAll(RegExp(r'^-|-$'), '');
+            }
+
+            void message(String text) {
+              if (!mounted) return;
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(text)));
+            }
+
+            Future<void> loadCategories() async {
+              if (mounted) setState(() => categoriesLoading = true);
+              try {
+                final data = await db.from('categories')
+                    .select('id, name, slug')
+                    .order('name');
+                categories = (data as List)
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList();
+                if (categories.isNotEmpty &&
+                    !categories.any((c) => c['name'] == category)) {
+                  category = '${categories.first['name']}';
+                }
+              } catch (e) {
+                message('Kategorije nijesu učitane: $e');
+              } finally {
+                if (mounted) setState(() => categoriesLoading = false);
+              }
+            }
+
+            Future<void> loadNews() async {
+              if (mounted) setState(() => newsLoading = true);
+              try {
+                final data = await db.from('news')
+                    .select('id, title, summary, content, image_url, category, published_at')
+                    .order('published_at', ascending: false);
+                allNews = (data as List)
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList();
+              } catch (e) {
+                message('Vijesti nijesu učitane: $e');
+              } finally {
+                if (mounted) setState(() => newsLoading = false);
+              }
+            }
+
+            Future<void> loadPendingUsers() async {
+              if (mounted) setState(() => usersLoading = true);
+              try {
+                final data = await db.from('profiles')
+                    .select('id, role, is_approved')
+                    .eq('role', 'reader')
+                    .eq('is_approved', false);
+                pendingUsers = (data as List)
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList();
+              } catch (e) {
+                message('Korisnici nijesu učitani: $e');
+              } finally {
+                if (mounted) setState(() => usersLoading = false);
+              }
+            }
+
+            Future<void> approve(String id) async {
+              try {
+                await db.rpc('approve_reader',
+                    params: {'target_user_id': id});
+                await loadPendingUsers();
+                message('Čitalac je odobren.');
+              } catch (e) {
+                message('Odobravanje nije uspjelo: $e');
+              }
+            }
+
+            Future<void> saveNews() async {
+              if (title.text.trim().isEmpty ||
+                  body.text.trim().isEmpty ||
+                  category.isEmpty) {
+                message('Unesite naslov, tekst i kategoriju.');
+                return;
+              }
+              setState(() => saving = true);
+              try {
+                await db.from('news').insert({
+                  'title': title.text.trim(),
+                  'summary': summary.text.trim(),
+                  'content': body.text.trim(),
+                  'image_url': image.text.trim(),
+                  'category': category,
+                  'is_published': true,
+                  'author_id': db.auth.currentUser!.id,
+                  'published_at': DateTime.now().toIso8601String(),
+                });
+                title.clear();
+                summary.clear();
+                body.clear();
+                image.clear();
+                await loadNews();
+                message('Vijest je uspješno objavljena.');
+              } catch (e) {
+                message('Objava nije uspjela: $e');
+              } finally {
+                if (mounted) setState(() => saving = false);
+              }
+            }
+
+            Future<void> editNews(Map<String, dynamic> item) async {
+              final t = TextEditingController(text: '${item['title'] ?? ''}');
+              final s = TextEditingController(text: '${item['summary'] ?? ''}');
+              final b = TextEditingController(text: '${item['content'] ?? ''}');
+              final i = TextEditingController(text: '${item['image_url'] ?? ''}');
+              String selected = '${item['category'] ?? ''}';
+              if (!categories.any((c) => c['name'] == selected) &&
+                  categories.isNotEmpty) {
+                selected = '${categories.first['name']}';
+              }
+              final result = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => StatefulBuilder(
+                  builder: (context, refresh) => AlertDialog(
+                    title: const Text('Uredi vijest'),
+                    content: SizedBox(
+                      width: 500,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextField(controller: t,
+                              decoration: const InputDecoration(labelText: 'Naslov')),
+                            TextField(controller: s, maxLines: 2,
+                              decoration: const InputDecoration(labelText: 'Kratak opis')),
+                            TextField(controller: i,
+                              decoration: const InputDecoration(labelText: 'URL fotografije')),
+                            DropdownButtonFormField<String>(
+                              value: categories.any((c) => c['name'] == selected)
+                                  ? selected : null,
+                              decoration: const InputDecoration(labelText: 'Kategorija'),
+                              items: categories.map((c) {
+                                final name = '${c['name']}';
+                                return DropdownMenuItem(value: name, child: Text(name));
+                              }).toList(),
+                              onChanged: (v) => refresh(() => selected = v ?? selected),
+                            ),
+                            TextField(controller: b, minLines: 6, maxLines: 12,
+                              decoration: const InputDecoration(labelText: 'Tekst vijesti')),
+                          ],
+                        ),
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, false),
+                        child: const Text('Odustani')),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(dialogContext, true),
+                        child: const Text('Sačuvaj')),
+                    ],
+                  ),
+                ),
+              );
+              if (result == true) {
+                try {
+                  await db.from('news').update({
+                    'title': t.text.trim(),
+                    'summary': s.text.trim(),
+                    'content': b.text.trim(),
+                    'image_url': i.text.trim(),
+                    'category': selected,
+                  }).eq('id', item['id']);
+                  await loadNews();
+                  message('Vijest je izmijenjena.');
+                } catch (e) {
+                  message('Izmjena nije uspjela: $e');
+                }
+              }
+              t.dispose();
+              s.dispose();
+              b.dispose();
+              i.dispose();
+            }
+
+            Future<void> deleteNews(Map<String, dynamic> item) async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Brisanje vijesti'),
+                  content: Text('Da li sigurno želite obrisati vijest "${item['title']}"?'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text('Odustani')),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Obriši')),
+                  ],
+                ),
+              );
+              if (ok != true) return;
+              try {
+                await db.from('news').delete().eq('id', item['id']);
+                await loadNews();
+                message('Vijest je obrisana.');
+              } catch (e) {
+                message('Brisanje nije uspjelo: $e');
+              }
+            }
+
+            Future<void> categoryDialog({Map<String, dynamic>? item}) async {
+              final controller = TextEditingController(
+                  text: '${item?['name'] ?? ''}');
+              final result = await showDialog<String>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(item == null ? 'Nova kategorija' : 'Uredi kategoriju'),
+                  content: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    decoration: const InputDecoration(labelText: 'Naziv kategorije'),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Odustani')),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+                      child: const Text('Sačuvaj')),
+                  ],
+                ),
+              );
+              controller.dispose();
+              if (result == null || result.trim().isEmpty) return;
+              try {
+                if (item == null) {
+                  await db.from('categories').insert({
+                    'name': result,
+                    'slug': makeSlug(result),
+                  });
+                } else {
+                  final oldName = '${item['name']}';
+                  await db.from('news').update({
+                    'category': result,
+                  }).eq('category', oldName);
+                  await db.from('categories').update({
+                    'name': result,
+                    'slug': makeSlug(result),
+                  }).eq('id', item['id']);
+                }
+                await loadCategories();
+                await loadNews();
+                message('Kategorija je sačuvana.');
+              } catch (e) {
+                message('Kategorija nije sačuvana: $e');
+              }
+            }
+
+            Future<void> deleteCategory(Map<String, dynamic> item) async {
+              final name = '${item['name']}';
+              try {
+                final used = await db.from('news')
+                    .select('id').eq('category', name).limit(1);
+                if ((used as List).isNotEmpty) {
+                  message('Kategorija se koristi u vijestima. Prvo promijenite njihove kategorije.');
+                  return;
+                }
+                final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Brisanje kategorije'),
+                    content: Text('Obrisati kategoriju "$name"?'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false),
+                        child: const Text('Odustani')),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true),
+                        child: const Text('Obriši')),
+                    ],
+                  ),
+                );
+                if (ok != true) return;
+                await db.from('categories').delete().eq('id', item['id']);
+                await loadCategories();
+                message('Kategorija je obrisana.');
+              } catch (e) {
+                message('Brisanje kategorije nije uspjelo: $e');
+              }
+            }
+
+            Widget heading(String text) => Padding(
+              padding: const EdgeInsets.only(top: 20, bottom: 10),
+              child: Text(text,
+                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+            );
+
+            Widget newsEditor() => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading('Objavi novu vijest'),
+                TextField(controller: title,
+                  decoration: const InputDecoration(labelText: 'Naslov vijesti',
+                    border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: categories.any((c) => c['name'] == category)
+                      ? category : null,
+                  decoration: const InputDecoration(labelText: 'Kategorija',
+                    border: OutlineInputBorder()),
+                  items: categories.map((c) {
+                    final name = '${c['name']}';
+                    return DropdownMenuItem(value: name, child: Text(name));
+                  }).toList(),
+                  onChanged: (v) => setState(() => category = v ?? ''),
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: summary, maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Kratak opis',
+                    border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: image,
+                  decoration: const InputDecoration(labelText: 'URL naslovne fotografije',
+                    border: OutlineInputBorder())),
+                const SizedBox(height: 10),
+                TextField(controller: body, minLines: 7, maxLines: 14,
+                  decoration: const InputDecoration(labelText: 'Tekst vijesti',
+                    alignLabelWithHint: true, border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                FilledButton.icon(
+                  onPressed: saving ? null : saveNews,
+                  icon: const Icon(Icons.publish),
+                  label: Text(saving ? 'Objavljivanje...' : 'Objavi vijest')),
+              ],
+            );
+
+            Widget categoryManager() => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading('Upravljanje kategorijama'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FilledButton.icon(
+                    onPressed: () => categoryDialog(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Dodaj kategoriju')),
+                ),
+                if (categoriesLoading)
+                  const Center(child: CircularProgressIndicator())
+                else if (categories.isEmpty)
+                  const Text('Nema kategorija.')
+                else
+                  ...categories.map((c) => Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.folder, color: red),
+                      title: Text('${c['name']}'),
+                      trailing: Wrap(
+                        spacing: 0,
+                        children: [
+                          IconButton(
+                            tooltip: 'Uredi',
+                            onPressed: () => categoryDialog(item: c),
+                            icon: const Icon(Icons.edit_outlined)),
+                          IconButton(
+                            tooltip: 'Obriši',
+                            onPressed: () => deleteCategory(c),
+                            icon: const Icon(Icons.delete_outline, color: red)),
+                        ],
+                      ),
+                    ),
+                  )),
+              ],
+            );
+
+            Widget newsManager() => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading('Sve vijesti'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: loadNews,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Osvježi vijesti')),
+                ),
+                if (newsLoading)
+                  const Center(child: CircularProgressIndicator())
+                else if (allNews.isEmpty)
+                  const Text('Nema vijesti.')
+                else
+                  ...allNews.map((n) => Card(
+                    child: ListTile(
+                      title: Text('${n['title'] ?? ''}',
+                        maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('${n['category'] ?? ''}'),
+                      trailing: Wrap(
+                        spacing: 0,
+                        children: [
+                          IconButton(
+                            tooltip: 'Uredi vijest',
+                            onPressed: () => editNews(n),
+                            icon: const Icon(Icons.edit_outlined)),
+                          IconButton(
+                            tooltip: 'Obriši vijest',
+                            onPressed: () => deleteNews(n),
+                            icon: const Icon(Icons.delete_outline, color: red)),
+                        ],
+                      ),
+                    ),
+                  )),
+              ],
+            );
+
+            Widget approvals() => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading('Zahtjevi za odobrenje članova'),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: loadPendingUsers,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Osvježi zahtjeve')),
+                ),
+                if (usersLoading)
+                  const Center(child: CircularProgressIndicator())
+                else if (pendingUsers.isEmpty)
+                  const Text('Nema novih zahtjeva za odobrenje.')
+                else
+                  ...pendingUsers.map((u) => Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.person_outline, color: red),
+                      title: Text('Čitalac • ${u['id']}'),
+                      subtitle: const Text('Čeka odobrenje'),
+                      trailing: FilledButton(
+                        onPressed: () => approve('${u['id']}'),
+                        child: const Text('Odobri')),
+                    ),
+                  )),
+              ],
+            );
+
+            @override
+            void dispose() {
+              title.dispose();
+              summary.dispose();
+              body.dispose();
+              image.dispose();
+              super.dispose();
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              if (checking) {
+                return const Scaffold(
+                  body: Center(child: CircularProgressIndicator()));
+              }
+              if (adminError != null) {
+                return Scaffold(
+                  appBar: AppBar(title: const Text('Administracija')),
+                  body: Center(child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(adminError!))),
+                );
+              }
+              return Scaffold(
+                appBar: AppBar(
+                  title: const Text('Administracija'),
+                  actions: [
+                    IconButton(
+                      tooltip: 'Odjavi se',
+                      onPressed: () async {
+                        await db.auth.signOut();
+                        if (mounted) Navigator.pop(context);
+                      },
+                      icon: const Icon(Icons.logout)),
+                  ],
+                ),
+                body: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    const Text('BIJELO POLJE SAJT',
+                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                    const Text('Administratorski panel'),
+                    approvals(),
+                    const Divider(height: 30),
+                    newsEditor(),
+                    const Divider(height: 30),
+                    newsManager(),
+                    const Divider(height: 30),
+                    categoryManager(),
+                    const SizedBox(height: 30),
+                  ],
+                ),
+              );
+            }
+          }
+          '''
+
+          source = source[:start] + replacement + source[end:]
+
+          def replace_once(old, new, label):
+              global source
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(
+                      f"GRESKA: {label}: pronadjeno {count}, ocekivano 1."
+                  )
+              source = source.replace(old, new, 1)
+              print("OK:", label)
+
+          replace_once(
+              "  final email = TextEditingController();\n"
+              "  final password = TextEditingController();",
+              "  final email = TextEditingController();\n"
+              "  final password = TextEditingController();\n"
+              "  final username = TextEditingController();",
+              "username kontroler"
+          )
+
+          replace_once(
+              "    email.dispose();\n"
+              "    password.dispose();",
+              "    email.dispose();\n"
+              "    password.dispose();\n"
+              "    username.dispose();",
+              "dispose username"
+          )
+
+          replace_once(
+              "    if (email.text.trim().isEmpty || password.text.length < 6) {\n"
+              "      setState(() => error = 'Unesite e-mail i lozinku od najmanje 6 znakova.');",
+              "    if (email.text.trim().isEmpty || password.text.length < 6 ||\n"
+              "        (registerMode && !RegExp(r'^[a-zA-Z0-9_]{3,20}$').hasMatch(username.text.trim()))) {\n"
+              "      setState(() => error = registerMode\n"
+              "          ? 'Korisnicko ime mora imati 3 do 20 znakova: slova, brojevi i donja crta. Provjerite i e-mail i lozinku.'\n"
+              "          : 'Unesite e-mail i lozinku od najmanje 6 znakova.');",
+              "validacija registracije"
+          )
+
+          replace_once(
+              "        final response = await db.auth.signUp(\n"
+              "            email: email.text.trim(), password: password.text);",
+              "        final response = await db.auth.signUp(\n"
+              "            email: email.text.trim(),\n"
+              "            password: password.text,\n"
+              "            data: {'username': username.text.trim()});",
+              "slanje username u Supabase"
+          )
+
+          replace_once(
+              "                    TextField(\n"
+              "                        controller: email,",
+              "                    if (registerMode) ...[\n"
+              "                      TextField(\n"
+              "                        controller: username,\n"
+              "                        textCapitalization: TextCapitalization.none,\n"
+              "                        decoration: const InputDecoration(\n"
+              "                          labelText: 'Korisničko ime',\n"
+              "                          helperText: '3-20 znakova: slova, brojevi i donja crta',\n"
+              "                          border: OutlineInputBorder()),\n"
+              "                      ),\n"
+              "                      const SizedBox(height: 12),\n"
+              "                    ],\n"
+              "                    TextField(\n"
+              "                        controller: email,",
+              "polje registracije"
+          )
+
+          replace_once(
+              ".select('id, content, created_at')",
+              ".select('id, content, username, created_at')",
+              "ucitavanje komentara"
+          )
+
+          replace_once(
+              "                title: const Text('Čitalac',\n"
+              "                    style: TextStyle(fontWeight: FontWeight.bold)),",
+              "                title: Text((c['username'] ?? 'Čitalac').toString(),\n"
+              "                    style: const TextStyle(fontWeight: FontWeight.bold)),",
+              "prikaz username uz komentar"
+          )
+
+          path.write_text(source, encoding="utf-8")
+          print("Administracija, registracija i komentari su ažurirani.")
+          PY
+
+          python /tmp/patch.py
+
+          # Kopiramo konačan fajl sa administracijom i korisničkim imenima.
+          cp main.dart "$PROJECT_DIR/lib/main.dart"
+
+      - name: Generate Android project
+        run: |
+          cd "$PROJECT_DIR"
+          flutter create . --platforms=android --project-name=bijelo_polje_sajt
+
+      - name: Add Internet permission
+        run: |
+          grep -q 'android.permission.INTERNET' "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml" || \
+            sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.INTERNET"/>' "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml"
+
+      - name: Install dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter pub get
+
+      - name: Build APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
+        run: |
+          flutter clean
+          flutter pub get
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bijelo-polje-sajt-android-apk
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+name: Build Bijelo Polje sajt Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'main.dart'
+      - 'Bijelo_Polje_Sajt_Dijagnostika.zip'
+      - '.github/workflows/build-android.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Extract project
+        run: |
+          mkdir -p appsrc
+          unzip -q Bijelo_Polje_Sajt_Dijagnostika.zip -d appsrc
+          PROJECT_DIR=$(dirname "$(find appsrc -name pubspec.yaml | head -n 1)")
+          test -f "$PROJECT_DIR/pubspec.yaml"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+
+      - name: Replace Flutter main.dart
+        run: |
+          test -f main.dart
+          cp main.dart "$PROJECT_DIR/lib/main.dart"
+
       - name: Add complete administration
         run: |
           cat > /tmp/patch.py <<'PY'

@@ -711,7 +711,18 @@ class _AuthPageState extends State<AuthPage> {
           Navigator.pushReplacement(context,
               MaterialPageRoute(builder: (_) => const AdminDashboard()));
         } else {
-          message = 'Prijava je uspješna. Sada možete komentarisati vijesti.';
+          if (!mounted) return;
+
+ScaffoldMessenger.of(context).showSnackBar(
+  const SnackBar(
+    content: Text('Prijava je uspješna. Sada možete komentarisati vijesti.'),
+  ),
+);
+
+Navigator.pushReplacement(
+  context,
+  MaterialPageRoute(builder: (_) => const HomePage()),
+);
         }
       }
     } catch (e) {

@@ -18,7 +18,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,31 +30,48 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Extract Flutter project
+      - name: Extract project
         run: |
-          test -f Bijelo_Polje_Sajt_Dijagnostika.zip
           mkdir -p appsrc
           unzip -q Bijelo_Polje_Sajt_Dijagnostika.zip -d appsrc
-          find appsrc -name pubspec.yaml
-
-      - name: Locate Flutter project
-        run: |
           PROJECT_DIR=$(dirname "$(find appsrc -name pubspec.yaml | head -n 1)")
-          test -n "$PROJECT_DIR"
+          test -f "$PROJECT_DIR/pubspec.yaml"
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
-      - name: Generate Android files
-        working-directory: appsrc
+      - name: Generate Android project
         run: |
-          PROJECT_DIR=$(dirname "$(find . -name pubspec.yaml | head -n 1)")
           cd "$PROJECT_DIR"
           flutter create . --platforms=android --project-name=bijelo_polje_sajt
+
+      - name: Add Android internet permission
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          manifest = Path(os.environ["PROJECT_DIR"]) / "android/app/src/main/AndroidManifest.xml"
+          content = manifest.read_text()
+
+          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+
+          if permission not in content:
+              content = content.replace(
+                  '<manifest ',
+                  '<manifest ',
+                  1
+              )
+              pos = content.find('>')
+              content = content[:pos+1] + '\n    ' + permission + content[pos+1:]
+
+          manifest.write_text(content)
+          print(manifest.read_text())
+          PY
 
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: flutter pub get
 
-      - name: Build release APK
+      - name: Build APK
         working-directory: ${{ env.PROJECT_DIR }}
         env:
           SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co

@@ -39,6 +39,150 @@ jobs:
           test -f "$PROJECT_DIR/pubspec.yaml"
           echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
 
+      - name: Make featured news tappable
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          p = Path(os.environ["PROJECT_DIR"]) / "lib/main.dart"
+          source = p.read_text()
+
+          start = "  Widget _slider(List<NewsItem> items) => Column(children: ["
+          end = "  Widget _categoryPage() => RefreshIndicator("
+
+          if start not in source or end not in source:
+              raise SystemExit("GREŠKA: Metoda slider nije pronađena. Izvorni fajl nije mijenjan.")
+
+          new_slider = r'''  Widget _slider(List<NewsItem> items) => Column(children: [
+    Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          final item = items[slide % items.length];
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => NewsDetailPage(item: item)),
+          );
+        },
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: AspectRatio(
+            aspectRatio: 16 / 9,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _image(items[slide % items.length].imageUrl),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withOpacity(.88),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 16,
+                  right: 16,
+                  bottom: 18,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: red,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'ISTAKNUTO',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        items[slide % items.length].title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 19,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Row(
+                    children: List.generate(
+                      items.length,
+                      (i) => GestureDetector(
+                        onTap: () => setState(() => slide = i),
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          margin: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i == slide
+                                ? Colors.white
+                                : Colors.white54,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+    const SizedBox(height: 8),
+    Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(
+        items.length,
+        (i) => TextButton(
+          onPressed: () => setState(() => slide = i),
+          child: Text(
+            '${i + 1}',
+            style: TextStyle(
+              color: i == slide ? red : Colors.grey,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ),
+    ),
+  ]);
+
+  '''
+
+          a = source.index(start)
+          b = source.index(end, a)
+
+          p.write_text(source[:a] + new_slider + source[b:])
+          print("Uspješno dodata funkcija otvaranja glavnih vijesti.")
+
+          PY
+
       - name: Generate Android project
         run: |
           cd "$PROJECT_DIR"
@@ -54,7 +198,6 @@ jobs:
 
           manifest = Path(os.environ["PROJECT_DIR"]) / "android/app/src/main/AndroidManifest.xml"
           content = manifest.read_text()
-
           permission = 'android.permission.INTERNET'
 
           if permission not in content:
@@ -73,8 +216,6 @@ jobs:
           if permission not in manifest.read_text():
               raise RuntimeError("Internet dozvola nije dodata")
 
-          print("ANDROID MANIFEST:")
-          print(manifest.read_text())
           print("INTERNET PERMISSION OK")
           PY
 

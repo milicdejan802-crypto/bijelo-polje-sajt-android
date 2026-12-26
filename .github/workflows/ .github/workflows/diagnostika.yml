@@ -1,3 +1,4 @@
+
 name: Dijagnostika Bijelo Polje sajta
 
 on:
@@ -14,19 +15,29 @@ jobs:
       - name: Preuzmi repozitorijum
         uses: actions/checkout@v4
 
-      - name: Provjeri ZIP i Flutter kod
+      - name: Provjeri fajlove
         run: |
-          echo "=== SADRZAJ REPOZITORIJUMA ==="
-          ls -la
+          echo "## DIJAGNOSTIKA" >> $GITHUB_STEP_SUMMARY
 
-          echo "=== PROVJERA ZIP FAJLA ==="
-          unzip -t Bijelo_Polje_Sajt_Dijagnostika.zip
+          echo "### Fajlovi u repozitorijumu" >> $GITHUB_STEP_SUMMARY
+          ls -la >> $GITHUB_STEP_SUMMARY
 
-          echo "=== PRONALAZAK MAIN.DART ==="
-          unzip -Z1 Bijelo_Polje_Sajt_Dijagnostika.zip | grep 'lib/main.dart'
+          ZIP="Bijelo_Polje_Sajt_Dijagnostika.zip"
 
-          echo "=== PROVJERA FLUTTER PROJEKTA ==="
-          unzip -Z1 Bijelo_Polje_Sajt_Dijagnostika.zip | grep 'pubspec.yaml'
+          if [ -f "$ZIP" ]; then
+            echo "ZIP fajl POSTOJI" >> $GITHUB_STEP_SUMMARY
 
-      - name: Prikaži rezultat
-        run: echo "Dijagnostika završena"
+            if unzip -t "$ZIP" >/tmp/zipcheck.txt 2>&1; then
+              echo "ZIP JE ISPRAVAN" >> $GITHUB_STEP_SUMMARY
+            else
+              echo "ZIP JE OSTECEN" >> $GITHUB_STEP_SUMMARY
+              cat /tmp/zipcheck.txt >> $GITHUB_STEP_SUMMARY
+            fi
+
+            echo "### Flutter fajlovi" >> $GITHUB_STEP_SUMMARY
+            unzip -Z1 "$ZIP" | grep -E '(^|/)main.dart$|(^|/)pubspec.yaml$' >> $GITHUB_STEP_SUMMARY || echo "Flutter fajlovi nisu pronadjeni" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "ZIP FAJL NIJE PRONADJEN" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          echo "### Dijagnostika završena" >> $GITHUB_STEP_SUMMARY

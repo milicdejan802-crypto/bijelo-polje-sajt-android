@@ -747,7 +747,7 @@ jobs:
           cd "$PROJECT_DIR"
           dart pub add --dev flutter_launcher_icons
           cat > flutter_launcher_icons.yaml <<'YAML'
-          flutter_launcher_icons:
+          flutter_icons:
             android: true
             ios: false
             image_path: "assets/app_icon.png"

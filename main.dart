@@ -772,7 +772,7 @@ iframe{border:0;width:100%;height:100%}
  allowfullscreen></iframe>
 </body>
 </html>''';
-      await controller.loadHtmlString(html, baseUrl: 'https://www.youtube.com/');
+      await controller.loadHtmlString(html, baseUrl: 'https://com.example.bijelo_polje_sajt/');
     } else if (ttId != null) {
       final html = '''
 <!DOCTYPE html>

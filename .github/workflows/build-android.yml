@@ -774,11 +774,11 @@ jobs:
           p = Path("android/app/build.gradle.kts")
           s = p.read_text(encoding="utf-8")
           if "checkReleaseBuilds = false" not in s:
-              match = re.search(r"(?m)^android\\s*\\{", s)
+              match = re.search(r"(?m)^android\s*\{", s)
               if not match:
                   raise SystemExit("Android Gradle block nije pronađen")
               pos = match.end()
-              s = s[:pos] + "\\n    lint {\\n        checkReleaseBuilds = false\\n        abortOnError = false\\n    }\\n" + s[pos:]
+              s = s[:pos] + "\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n" + s[pos:]
               p.write_text(s, encoding="utf-8")
           print("Release lint check disabled.")
           PY

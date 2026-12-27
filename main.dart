@@ -700,7 +700,7 @@ String _videoEmbedUrl(String raw) {
     }
   }
   return id == null ? raw :
-    'https://www.youtube-nocookie.com/embed/${id}?playsinline=1';
+    'https://www.youtube.com/embed/${id}?playsinline=1&rel=0';
 }
 class VideoPlayerPage extends StatefulWidget {
   final String title, url;
@@ -715,7 +715,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage> {
     super.initState();
     controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..loadRequest(Uri.parse(_videoEmbedUrl(widget.url)));
+      ..setBackgroundColor(const Color(0xFF000000))
+      ..loadRequest(
+        Uri.parse(_videoEmbedUrl(widget.url)),
+        headers: const {
+          'Referer': 'https://www.youtube.com/',
+          'Origin': 'https://www.youtube.com',
+        },
+      );
   }
   @override
   Widget build(BuildContext context) => Scaffold(

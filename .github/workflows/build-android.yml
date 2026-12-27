@@ -740,7 +740,7 @@ jobs:
           project = Path(os.environ["PROJECT_DIR"])
           pubspec = project / "pubspec.yaml"
           source = pubspec.read_text(encoding="utf-8")
-          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.2+3", source, count=1)
+          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.3+4", source, count=1)
           if count != 1:
               raise SystemExit("Nije pronađena version stavka u pubspec.yaml")
           pubspec.write_text(updated, encoding="utf-8")
@@ -802,15 +802,15 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bijelopoljesajt-v1.0.2
+          name: bijelopoljesajt-v1.0.3
           path: bijelopoljesajt.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: Bijelo Polje sajt 1.0.2
+          tag_name: v1.0.3
+          name: Bijelo Polje sajt 1.0.3
           generate_release_notes: true
           files: bijelopoljesajt.apk
         env:

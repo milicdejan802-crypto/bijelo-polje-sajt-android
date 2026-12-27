@@ -11,7 +11,7 @@ on:
       - 'bijelopoljesajt-icon-1024-1.png'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -783,3 +783,13 @@ jobs:
           name: bijelopoljesajt-v1.0.1
           path: bijelopoljesajt.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.1
+          name: Bijelo Polje sajt 1.0.1
+          generate_release_notes: true
+          files: bijelopoljesajt.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

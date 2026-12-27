@@ -1310,6 +1310,18 @@ class _AdminDashboardState extends State<AdminDashboard> {
       ),
       body: ListView(padding: const EdgeInsets.all(18), children: [
         if (isAdmin) ...[
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.comment_outlined, color: red),
+              title: const Text('Upravljanje komentarima',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: const Text('Pregled i brisanje komentara čitalaca'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => const AdminCommentsPage())),
+            ),
+          ),
+          const SizedBox(height: 12),
           const Text('ZAHTJEVI ZA ODOBRENJE',
               style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 8),
@@ -1486,4 +1498,155 @@ class EmptyNotice extends StatelessWidget {
           child: Text(text,
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.black54))));
+}
+
+
+class AdminCommentsPage extends StatefulWidget {
+  const AdminCommentsPage({super.key});
+
+  @override
+  State<AdminCommentsPage> createState() => _AdminCommentsPageState();
+}
+
+class _AdminCommentsPageState extends State<AdminCommentsPage> {
+  bool loading = true;
+  String? error;
+  List<Map<String, dynamic>> comments = [];
+  Map<String, String> newsTitles = {};
+
+  @override
+  void initState() {
+    super.initState();
+    loadComments();
+  }
+
+  Future<void> loadComments() async {
+    setState(() {
+      loading = true;
+      error = null;
+    });
+    try {
+      final user = db.auth.currentUser;
+      if (user == null) throw Exception('Nijeste prijavljeni.');
+      final profile = await db.from('profiles')
+          .select('role, is_approved').eq('id', user.id).maybeSingle();
+      if (profile?['role'] != 'admin' || profile?['is_approved'] != true) {
+        throw Exception('Samo administrator može upravljati komentarima.');
+      }
+
+      final data = await db.from('comments')
+          .select('id, news_id, user_id, content, created_at')
+          .order('created_at', ascending: false)
+          .limit(500);
+      final rows = (data as List)
+          .map((e) => Map<String, dynamic>.from(e)).toList();
+      final ids = rows.map((e) => e['news_id']).where((e) => e != null)
+          .map((e) => e.toString()).toSet().toList();
+      final Map<String, String> titles = {};
+      if (ids.isNotEmpty) {
+        final news = await db.from('news').select('id, title').inFilter('id', ids);
+        for (final item in (news as List)) {
+          titles['${item['id']}'] = '${item['title'] ?? 'Vijest'}';
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        comments = rows;
+        newsTitles = titles;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> deleteComment(Map<String, dynamic> comment) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Obrisati komentar?'),
+        content: const Text('Ova radnja se ne može poništiti.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Odustani')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Obriši')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await db.from('comments').delete().eq('id', comment['id']);
+      if (!mounted) return;
+      setState(() => comments.removeWhere((c) => c['id'] == comment['id']));
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Komentar je obrisan.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Brisanje nije uspjelo: $e')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Upravljanje komentarima'),
+        actions: [
+          IconButton(onPressed: loadComments, icon: const Icon(Icons.refresh),
+              tooltip: 'Osvježi'),
+        ],
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : error != null
+              ? Center(child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Text('Komentari nijesu učitani: $error')))
+              : comments.isEmpty
+                  ? const Center(child: Text('Još nema komentara.'))
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(12),
+                      itemCount: comments.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, index) {
+                        final c = comments[index];
+                        final created = DateTime.tryParse(
+                            '${c['created_at'] ?? ''}')?.toLocal();
+                        final dateText = created == null ? 'Datum nije dostupan'
+                            : '${created.day.toString().padLeft(2, '0')}.${created.month.toString().padLeft(2, '0')}.${created.year}. ${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}';
+                        final title = newsTitles['${c['news_id']}'] ??
+                            'Vijest nije pronađena';
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(title, style: const TextStyle(
+                                    fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 6),
+                                Text('${c['content'] ?? ''}'),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(child: Text(dateText,
+                                        style: Theme.of(context).textTheme.bodySmall)),
+                                    IconButton(
+                                      onPressed: () => deleteComment(c),
+                                      icon: const Icon(Icons.delete_outline, color: red),
+                                      tooltip: 'Obriši komentar',
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+    );
+  }
 }

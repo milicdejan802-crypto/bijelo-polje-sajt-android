@@ -685,49 +685,139 @@ class _MediaPageState extends State<MediaPage> {
   }
 }
 
-String _videoEmbedUrl(String raw) {
+String? _youtubeVideoId(String raw) {
   final uri = Uri.tryParse(raw.trim());
-  if (uri == null) return raw;
+  if (uri == null) return null;
   final host = uri.host.toLowerCase().replaceFirst('www.', '');
-  String? id;
   if (host == 'youtu.be') {
-    id = uri.pathSegments.isNotEmpty ? uri.pathSegments.first : null;
-  } else if (host.contains('youtube.com')) {
-    id = uri.queryParameters['v'];
-    if (id == null && uri.pathSegments.length > 1 &&
-        (uri.pathSegments.first == 'shorts' || uri.pathSegments.first == 'embed')) {
-      id = uri.pathSegments[1];
-    }
+    return uri.pathSegments.isNotEmpty ? uri.pathSegments.first : null;
   }
-  return id == null ? raw :
-    'https://www.youtube.com/embed/${id}?playsinline=1&rel=0';
+  if (host == 'youtube.com' || host.endsWith('.youtube.com')) {
+    if (uri.pathSegments.isNotEmpty &&
+        (uri.pathSegments.first == 'shorts' ||
+            uri.pathSegments.first == 'embed' ||
+            uri.pathSegments.first == 'live') &&
+        uri.pathSegments.length > 1) {
+      return uri.pathSegments[1];
+    }
+    return uri.queryParameters['v'];
+  }
+  return null;
 }
+
+String? _tiktokVideoId(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null) return null;
+  final host = uri.host.toLowerCase().replaceFirst('www.', '');
+  if (!host.contains('tiktok.com')) return null;
+  final segments = uri.pathSegments;
+  final index = segments.indexOf('video');
+  if (index >= 0 && index + 1 < segments.length) {
+    return segments[index + 1].split('?').first;
+  }
+  return null;
+}
+
 class VideoPlayerPage extends StatefulWidget {
   final String title, url;
   const VideoPlayerPage({super.key, required this.title, required this.url});
   @override
   State<VideoPlayerPage> createState() => _VideoPlayerPageState();
 }
+
 class _VideoPlayerPageState extends State<VideoPlayerPage> {
   late final WebViewController controller;
+  String? playerError;
+
   @override
   void initState() {
     super.initState();
+    _loadPlayer();
+  }
+
+  Future<void> _loadPlayer() async {
+    final raw = widget.url.trim();
+    final ytId = _youtubeVideoId(raw);
+    final ttId = _tiktokVideoId(raw);
     controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(const Color(0xFF000000))
-      ..loadRequest(
-        Uri.parse(_videoEmbedUrl(widget.url)),
-        headers: const {
-          'Referer': 'https://www.youtube.com/',
-          'Origin': 'https://www.youtube.com',
+      ..setNavigationDelegate(NavigationDelegate(
+        onWebResourceError: (webError) {
+          if (mounted && webError.isForMainFrame == true) {
+            setState(() => playerError =
+                'Video se ne može učitati: \${webError.description}');
+          }
         },
-      );
+      ));
+
+    if (ytId != null) {
+      final html = '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+iframe{border:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<iframe
+ src="https://www.youtube.com/embed/$ytId?playsinline=1&autoplay=1&rel=0"
+ title="YouTube video player"
+ allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+ referrerpolicy="strict-origin-when-cross-origin"
+ allowfullscreen></iframe>
+</body>
+</html>''';
+      await controller.loadHtmlString(html, baseUrl: 'https://www.youtube.com/');
+    } else if (ttId != null) {
+      final html = '''
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}
+iframe{border:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<iframe
+ src="https://www.tiktok.com/player/v1/$ttId?controls=1&autoplay=1"
+ title="TikTok video player"
+ allow="fullscreen; autoplay; encrypted-media"
+ allowfullscreen></iframe>
+</body>
+</html>''';
+      await controller.loadHtmlString(html, baseUrl: 'https://www.tiktok.com/');
+    } else {
+      await controller.loadRequest(Uri.parse(raw));
+    }
   }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.title)),
-    body: WebViewWidget(controller: controller));
+    body: Stack(
+      children: [
+        WebViewWidget(controller: controller),
+        if (playerError != null)
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: double.infinity,
+              color: Colors.black87,
+              padding: const EdgeInsets.all(12),
+              child: Text(playerError!,
+                style: const TextStyle(color: Colors.white)),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class MediaAdminPanel extends StatefulWidget {

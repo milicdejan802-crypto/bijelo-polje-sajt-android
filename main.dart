@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 const red = Color(0xFFC71925);
 const dark = Color(0xFF202124);
@@ -610,31 +612,265 @@ class _NewsDetailPageState extends State<NewsDetailPage> {
       );
 }
 
-class MediaPage extends StatelessWidget {
+class MediaPage extends StatefulWidget {
   final bool video;
   const MediaPage({super.key, required this.video});
   @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-            padding: const EdgeInsets.all(28),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(
-                  video
-                      ? Icons.video_library_outlined
-                      : Icons.photo_library_outlined,
-                  size: 64,
-                  color: red),
-              const SizedBox(height: 12),
-              Text(video ? 'Video galerija' : 'Foto galerija',
-                  style: const TextStyle(
-                      fontSize: 22, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 8),
-              const Text(
-                  'Galerija će prikazivati albume i snimke koje administrator i novinari dodaju kroz administraciju.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.black54)),
-            ])),
-      );
+  State<MediaPage> createState() => _MediaPageState();
+}
+class _MediaPageState extends State<MediaPage> {
+  bool loading = true;
+  String? error;
+  List<Map<String, dynamic>> items = [];
+  @override
+  void initState() { super.initState(); load(); }
+  Future<void> load() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final data = await db.from('media')
+        .select('id,title,media_type,file_url,created_at')
+        .eq('media_type', widget.video ? 'video' : 'image')
+        .order('created_at', ascending: false);
+      items = (data as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (e) { error = '${e}'; }
+    finally { if (mounted) setState(() => loading = false); }
+  }
+  @override
+  Widget build(BuildContext context) {
+    if (loading) return const Center(child: CircularProgressIndicator());
+    if (error != null) return Center(child: Text('Greška: ${error}'));
+    if (items.isEmpty) return Center(child: Text(
+      widget.video ? 'Video galerija je trenutno prazna.' : 'Foto galerija je trenutno prazna.'));
+    if (widget.video) return ListView.builder(
+      padding: const EdgeInsets.all(12), itemCount: items.length,
+      itemBuilder: (context, i) {
+        final item = items[i];
+        return Card(child: ListTile(
+          leading: const CircleAvatar(backgroundColor: red,
+            child: Icon(Icons.play_arrow, color: Colors.white)),
+          title: Text('${item['title'] ?? 'Video'}'),
+          subtitle: const Text('YouTube / TikTok'),
+          trailing: const Icon(Icons.play_circle_outline),
+          onTap: () => Navigator.push(context, MaterialPageRoute(
+            builder: (_) => VideoPlayerPage(
+              title: '${item['title'] ?? 'Video'}',
+              url: '${item['file_url'] ?? ''}'))),
+        ));
+      });
+    return RefreshIndicator(
+      onRefresh: load,
+      child: GridView.builder(
+        padding: const EdgeInsets.all(8),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2, crossAxisSpacing: 8, mainAxisSpacing: 8,
+          childAspectRatio: .9),
+        itemCount: items.length,
+        itemBuilder: (context, i) {
+          final item = items[i];
+          final url = '${item['file_url'] ?? ''}';
+          return Card(clipBehavior: Clip.antiAlias, child: InkWell(
+            onTap: () => showDialog(context: context, builder: (_) =>
+              Dialog(child: InteractiveViewer(child: Image.network(url)))),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: Image.network(url, fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image))),
+                Padding(padding: const EdgeInsets.all(8),
+                  child: Text('${item['title'] ?? ''}',
+                    maxLines: 2, overflow: TextOverflow.ellipsis)),
+              ]),
+          ));
+        }),
+    );
+  }
+}
+
+String _videoEmbedUrl(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null) return raw;
+  final host = uri.host.toLowerCase().replaceFirst('www.', '');
+  String? id;
+  if (host == 'youtu.be') {
+    id = uri.pathSegments.isNotEmpty ? uri.pathSegments.first : null;
+  } else if (host.contains('youtube.com')) {
+    id = uri.queryParameters['v'];
+    if (id == null && uri.pathSegments.length > 1 &&
+        (uri.pathSegments.first == 'shorts' || uri.pathSegments.first == 'embed')) {
+      id = uri.pathSegments[1];
+    }
+  }
+  return id == null ? raw :
+    'https://www.youtube-nocookie.com/embed/${id}?playsinline=1';
+}
+class VideoPlayerPage extends StatefulWidget {
+  final String title, url;
+  const VideoPlayerPage({super.key, required this.title, required this.url});
+  @override
+  State<VideoPlayerPage> createState() => _VideoPlayerPageState();
+}
+class _VideoPlayerPageState extends State<VideoPlayerPage> {
+  late final WebViewController controller;
+  @override
+  void initState() {
+    super.initState();
+    controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..loadRequest(Uri.parse(_videoEmbedUrl(widget.url)));
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: WebViewWidget(controller: controller));
+}
+
+class MediaAdminPanel extends StatefulWidget {
+  const MediaAdminPanel({super.key});
+  @override
+  State<MediaAdminPanel> createState() => _MediaAdminPanelState();
+}
+class _MediaAdminPanelState extends State<MediaAdminPanel> {
+  final title = TextEditingController();
+  final link = TextEditingController();
+  final picker = ImagePicker();
+  bool busy = false, loading = true;
+  List<Map<String, dynamic>> items = [];
+  @override
+  void initState() { super.initState(); load(); }
+  @override
+  void dispose() { title.dispose(); link.dispose(); super.dispose(); }
+  void notify(String s) {
+    if (mounted) ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(s)));
+  }
+  Future<void> load() async {
+    setState(() => loading = true);
+    try {
+      final rows = await db.from('media')
+        .select('id,title,media_type,file_url,created_at')
+        .order('created_at', ascending: false);
+      items = (rows as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (e) { notify('Učitavanje galerije nije uspjelo: ${e}'); }
+    finally { if (mounted) setState(() => loading = false); }
+  }
+  bool validVideo(String value) {
+    final u = Uri.tryParse(value.trim());
+    if (u == null || !u.hasScheme) return false;
+    final h = u.host.toLowerCase();
+    return h.contains('youtube.com') || h == 'youtu.be' || h.contains('tiktok.com');
+  }
+  Future<void> addPhoto() async {
+    if (title.text.trim().isEmpty) { notify('Unesite naslov fotografije.'); return; }
+    final file = await picker.pickImage(source: ImageSource.gallery,
+      imageQuality: 88, maxWidth: 2200);
+    if (file == null) return;
+    setState(() => busy = true);
+    try {
+      final ext = file.name.contains('.') ? file.name.split('.').last : 'jpg';
+      final path = '${DateTime.now().millisecondsSinceEpoch}.${ext}';
+      await db.storage.from('news-images').uploadBinary(path, await file.readAsBytes(),
+        fileOptions: FileOptions(contentType: file.mimeType ?? 'image/jpeg'));
+      final url = db.storage.from('news-images').getPublicUrl(path);
+      await db.from('media').insert({
+        'title': title.text.trim(), 'media_type': 'image',
+        'file_url': url, 'uploaded_by': db.auth.currentUser!.id,
+      });
+      title.clear(); await load(); notify('Fotografija je dodata.');
+    } catch (e) { notify('Dodavanje fotografije nije uspjelo: ${e}'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> addVideo() async {
+    if (title.text.trim().isEmpty || !validVideo(link.text)) {
+      notify('Unesite naslov i ispravan YouTube ili TikTok link.'); return;
+    }
+    setState(() => busy = true);
+    try {
+      await db.from('media').insert({
+        'title': title.text.trim(), 'media_type': 'video',
+        'file_url': link.text.trim(), 'uploaded_by': db.auth.currentUser!.id,
+      });
+      title.clear(); link.clear(); await load(); notify('Video link je dodat.');
+    } catch (e) { notify('Dodavanje videa nije uspjelo: ${e}'); }
+    finally { if (mounted) setState(() => busy = false); }
+  }
+  Future<void> edit(Map<String, dynamic> item) async {
+    final t = TextEditingController(text: '${item['title'] ?? ''}');
+    final u = TextEditingController(text: '${item['file_url'] ?? ''}');
+    final video = item['media_type'] == 'video';
+    final ok = await showDialog<bool>(context: context, builder: (ctx) =>
+      AlertDialog(title: const Text('Uredi galeriju'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: t, decoration: const InputDecoration(labelText: 'Naslov')),
+          if (video) TextField(controller: u,
+            decoration: const InputDecoration(labelText: 'YouTube / TikTok link')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Odustani')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sačuvaj')),
+        ]));
+    if (ok == true && t.text.trim().isNotEmpty && (!video || validVideo(u.text))) {
+      try {
+        await db.from('media').update({
+          'title': t.text.trim(), if (video) 'file_url': u.text.trim()
+        }).eq('id', item['id']);
+        await load(); notify('Stavka je izmijenjena.');
+      } catch (e) { notify('Izmjena nije uspjela: ${e}'); }
+    }
+    t.dispose(); u.dispose();
+  }
+  Future<void> remove(Map<String, dynamic> item) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) =>
+      AlertDialog(title: const Text('Obriši stavku'),
+        content: Text('Obrisati "${item['title']}"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Odustani')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Obriši')),
+        ]));
+    if (ok != true) return;
+    try {
+      await db.from('media').delete().eq('id', item['id']);
+      await load(); notify('Stavka je obrisana.');
+    } catch (e) { notify('Brisanje nije uspjelo: ${e}'); }
+  }
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('FOTO I VIDEO GALERIJA',
+        style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 8),
+      const Text('Fotografije se čuvaju u Supabase Storage-u. Video se dodaje preko linka.'),
+      const SizedBox(height: 10),
+      TextField(controller: title,
+        decoration: const InputDecoration(labelText: 'Naslov', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      FilledButton.icon(onPressed: busy ? null : addPhoto,
+        icon: const Icon(Icons.add_photo_alternate), label: const Text('Dodaj fotografiju')),
+      const SizedBox(height: 12),
+      TextField(controller: link, keyboardType: TextInputType.url,
+        decoration: const InputDecoration(labelText: 'YouTube / TikTok link',
+          border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      FilledButton.icon(onPressed: busy ? null : addVideo,
+        icon: const Icon(Icons.video_call), label: const Text('Dodaj video link')),
+      if (busy) const Center(child: CircularProgressIndicator()),
+      const Divider(height: 30),
+      Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        const Text('Objavljene stavke', style: TextStyle(fontWeight: FontWeight.bold)),
+        IconButton(onPressed: load, icon: const Icon(Icons.refresh)),
+      ]),
+      if (loading) const Center(child: CircularProgressIndicator())
+      else if (items.isEmpty) const Text('Galerija je prazna.')
+      else ...items.map((item) => Card(child: ListTile(
+        leading: Icon(item['media_type'] == 'video' ? Icons.play_circle : Icons.image,
+          color: red),
+        title: Text('${item['title'] ?? ''}'),
+        subtitle: Text(item['media_type'] == 'video' ? 'Video link' : 'Fotografija'),
+        trailing: Wrap(children: [
+          IconButton(onPressed: () => edit(item), icon: const Icon(Icons.edit_outlined)),
+          IconButton(onPressed: () => remove(item),
+            icon: const Icon(Icons.delete_outline, color: red)),
+        ]),
+      ))),
+    ]);
 }
 
 class AuthPage extends StatefulWidget {

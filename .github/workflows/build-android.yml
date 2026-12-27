@@ -753,7 +753,7 @@ jobs:
             image_path: "assets/app_icon.png"
             min_sdk_android: 21
           YAML
-          dart run flutter_launcher_icons
+          dart run flutter_launcher_icons:main
 
           sed -i 's/android:label="[^"]*"/android:label="Bijelo Polje sajt"/' android/app/src/main/AndroidManifest.xml
 

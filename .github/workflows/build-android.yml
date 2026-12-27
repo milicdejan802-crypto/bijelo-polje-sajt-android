@@ -8,6 +8,7 @@ on:
       - 'main.dart'
       - 'Bijelo_Polje_Sajt_Dijagnostika.zip'
       - '.github/workflows/build-android.yml'
+      - 'bijelopoljesajt-icon-1024-1.png'
 
 permissions:
   contents: read
@@ -722,6 +723,40 @@ jobs:
           grep -q 'android.permission.INTERNET' "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml" || \
             sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.INTERNET"/>' "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml"
 
+      - name: Configure app version and launcher icon
+        run: |
+          set -e
+          mkdir -p "$PROJECT_DIR/assets"
+          test -f bijelopoljesajt-icon-1024-1.png
+          cp bijelopoljesajt-icon-1024-1.png "$PROJECT_DIR/assets/app_icon.png"
+
+          PROJECT_DIR="$PROJECT_DIR" python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          project = Path(os.environ["PROJECT_DIR"])
+          pubspec = project / "pubspec.yaml"
+          source = pubspec.read_text(encoding="utf-8")
+          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.1+2", source, count=1)
+          if count != 1:
+              raise SystemExit("Nije pronađena version stavka u pubspec.yaml")
+          pubspec.write_text(updated, encoding="utf-8")
+          PY
+
+          cd "$PROJECT_DIR"
+          dart pub add --dev flutter_launcher_icons
+          cat > flutter_launcher_icons.yaml <<'YAML'
+          flutter_launcher_icons:
+            android: true
+            ios: false
+            image_path: "assets/app_icon.png"
+            min_sdk_android: 21
+          YAML
+          dart run flutter_launcher_icons
+
+          sed -i 's/android:label="[^"]*"/android:label="Bijelo Polje sajt"/' android/app/src/main/AndroidManifest.xml
+
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: flutter pub get
@@ -738,9 +773,13 @@ jobs:
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
 
+      - name: Rename APK
+        run: |
+          cp "$PROJECT_DIR/build/app/outputs/flutter-apk/app-release.apk" "$GITHUB_WORKSPACE/bijelopoljesajt.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bijelo-polje-sajt-android-apk
-          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          name: bijelopoljesajt-v1.0.1
+          path: bijelopoljesajt.apk
           if-no-files-found: error

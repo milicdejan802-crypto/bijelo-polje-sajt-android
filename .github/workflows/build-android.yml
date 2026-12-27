@@ -605,6 +605,18 @@ jobs:
                     const Text('BIJELO POLJE SAJT',
                       style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                     const Text('Administratorski panel'),
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.comment_outlined, color: red),
+                        title: const Text('Upravljanje komentarima',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: const Text('Pregled i brisanje komentara čitalaca'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(
+                          builder: (_) => const AdminCommentsPage())),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     approvals(),
                     const Divider(height: 30),
                     newsEditor(),

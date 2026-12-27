@@ -745,7 +745,7 @@ jobs:
           PY
 
           cd "$PROJECT_DIR"
-          dart pub add --dev flutter_launcher_icons
+          dart pub add --dev flutter_launcher_icons:^0.14.4
           cat > flutter_launcher_icons.yaml <<'YAML'
           flutter_icons:
             android: true

@@ -1251,6 +1251,40 @@ class _AdminDashboardState extends State<AdminDashboard> {
   List<String> categories = [];
   List<Map<String, dynamic>> pendingUsers = [];
   String? adminError;
+  String? pushDiagnostic;
+  bool checkingPush = false;
+
+  Future<void> testPushRegistration() async {
+    setState(() {
+      checkingPush = true;
+      pushDiagnostic = 'Provjeravam Firebase token...';
+    });
+    try {
+      final user = db.auth.currentUser;
+      if (user == null) {
+        throw Exception('Nema aktivne prijave. Odjavite se i prijavite ponovo.');
+      }
+      final messaging = FirebaseMessaging.instance;
+      final settings = await messaging.requestPermission(alert: true, badge: true, sound: true);
+      final token = await messaging.getToken();
+      if (token == null || token.isEmpty) {
+        throw Exception('Firebase nije vratio token. Provjeriti Firebase konfiguraciju i Google servise.');
+      }
+      if (mounted) setState(() => pushDiagnostic =
+          'Firebase token dobijen (' + token.length.toString() + ' znakova). Pokušavam upis u Supabase...');
+      await db.from('device_tokens').upsert({
+        'token': token,
+        'platform': 'android',
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      }, onConflict: 'token').select('platform').single();
+      if (mounted) setState(() => pushDiagnostic =
+          'USPJEH: token je upisan u Supabase. Dozvola: ' + settings.authorizationStatus.toString() + '.');
+    } catch (e) {
+      if (mounted) setState(() => pushDiagnostic = 'GREŠKA: ' + e.toString());
+    } finally {
+      if (mounted) setState(() => checkingPush = false);
+    }
+  }
 
   @override
   void initState() {
@@ -1415,6 +1449,33 @@ class _AdminDashboardState extends State<AdminDashboard> {
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(18), children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('DIJAGNOSTIKA PUSH OBAVJEŠTENJA',
+                    style: TextStyle(fontWeight: FontWeight.w900)),
+                const SizedBox(height: 8),
+                const Text('Provjerava Firebase token i pokušava da ga upiše u Supabase.'),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: checkingPush ? null : testPushRegistration,
+                    icon: const Icon(Icons.notifications_active),
+                    label: Text(checkingPush ? 'Provjera...' : 'Provjeri push token'),
+                  ),
+                ),
+                if (pushDiagnostic != null) ...[
+                  const SizedBox(height: 8),
+                  SelectableText(pushDiagnostic!, style: const TextStyle(fontSize: 12)),
+                ],
+              ],
+            ),
+          ),
+        ),
         if (isAdmin) ...[
           Card(
             child: ListTile(

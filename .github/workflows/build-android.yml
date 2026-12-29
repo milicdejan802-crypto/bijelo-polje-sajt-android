@@ -105,12 +105,7 @@ jobs:
                 }
                 if (mounted) setState(() => pushDiagnostic =
                   'Firebase token dobijen (' + token.length.toString() + ' znakova). Upisujem u Supabase...');
-                await db.from('device_tokens').upsert({
-                  'token': token,
-                  'user_id': user.id,
-                  'platform': 'android',
-                  'updated_at': DateTime.now().toUtc().toIso8601String(),
-                }, onConflict: 'token').select('platform').single();
+                await _registerDeviceToken(token);
                 if (mounted) setState(() => pushDiagnostic =
                   'USPJEH: FCM token je upisan u Supabase. Dozvola: ' + settings.authorizationStatus.toString());
               } catch (e) {

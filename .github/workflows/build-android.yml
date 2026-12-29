@@ -107,6 +107,7 @@ jobs:
                   'Firebase token dobijen (' + token.length.toString() + ' znakova). Upisujem u Supabase...');
                 await db.from('device_tokens').upsert({
                   'token': token,
+                  'user_id': user.id,
                   'platform': 'android',
                   'updated_at': DateTime.now().toUtc().toIso8601String(),
                 }, onConflict: 'token').select('platform').single();

@@ -1266,6 +1266,15 @@ class _AdminDashboardState extends State<AdminDashboard> {
       if (user == null) {
         throw Exception('Nema aktivne prijave. Odjavite se i prijavite ponovo.');
       }
+      final session = db.auth.currentSession;
+      if (mounted) {
+        setState(() => pushDiagnostic =
+            'USER ID: ${user.id}\n'
+            'SESSION: ${session != null}\n'
+            'SESSION USER ID: ${session?.user.id ?? 'NEMA'}\n'
+            'ACCESS TOKEN: ${session?.accessToken.isNotEmpty == true ? 'POSTOJI' : 'NEMA'}\n'
+            'Provjeravam Firebase token...');
+      }
       final messaging = FirebaseMessaging.instance;
       final settings = await messaging.requestPermission(alert: true, badge: true, sound: true);
       final token = await messaging.getToken();

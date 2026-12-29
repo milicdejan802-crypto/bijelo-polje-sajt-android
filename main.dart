@@ -40,6 +40,7 @@ Future<void> _configurePushNotifications() async {
       try {
         await db.from('device_tokens').upsert({
           'token': token,
+          'user_id': db.auth.currentUser!.id,
           'platform': 'android',
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         }, onConflict: 'token');
@@ -1118,6 +1119,7 @@ class _AuthPageState extends State<AuthPage> {
             if (fcmToken != null) {
               await db.from('device_tokens').upsert({
                 'token': fcmToken,
+                'user_id': db.auth.currentUser!.id,
                 'platform': 'android',
                 'updated_at': DateTime.now().toUtc().toIso8601String(),
               }, onConflict: 'token');
@@ -1274,6 +1276,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
           'Firebase token dobijen (' + token.length.toString() + ' znakova). Pokušavam upis u Supabase...');
       await db.from('device_tokens').upsert({
         'token': token,
+        'user_id': user.id,
         'platform': 'android',
         'updated_at': DateTime.now().toUtc().toIso8601String(),
       }, onConflict: 'token').select('platform').single();

@@ -38,12 +38,7 @@ Future<void> _configurePushNotifications() async {
         return;
       }
       try {
-        await db.from('device_tokens').upsert({
-          'token': token,
-          'user_id': db.auth.currentUser!.id,
-          'platform': 'android',
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        }, onConflict: 'token');
+        await _registerDeviceToken(token);
         debugPrint('FCM token uspješno upisan u device_tokens.');
       } catch (e) {
         debugPrint('FCM token registration failed: $e');
@@ -99,6 +94,16 @@ bool get backendReady {
 }
 
 SupabaseClient get db => Supabase.instance.client;
+
+Future<void> _registerDeviceToken(String token) async {
+  final response = await db.functions.invoke(
+    'register-device-token',
+    body: {'token': token},
+  );
+  if (response.status < 200 || response.status >= 300) {
+    throw Exception('Registracija uređaja nije uspjela: ${response.data}');
+  }
+}
 
 class BijeloPoljeApp extends StatelessWidget {
   const BijeloPoljeApp({super.key});
@@ -1117,12 +1122,7 @@ class _AuthPageState extends State<AuthPage> {
           try {
             final fcmToken = await FirebaseMessaging.instance.getToken();
             if (fcmToken != null) {
-              await db.from('device_tokens').upsert({
-                'token': fcmToken,
-                'user_id': db.auth.currentUser!.id,
-                'platform': 'android',
-                'updated_at': DateTime.now().toUtc().toIso8601String(),
-              }, onConflict: 'token');
+              await _registerDeviceToken(fcmToken);
               debugPrint('FCM token registered after sign-in.');
             }
           } catch (pushError) {
@@ -1283,16 +1283,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
       }
       if (mounted) setState(() => pushDiagnostic =
           'Firebase token dobijen (' + token.length.toString() + ' znakova). Pokušavam upis u Supabase...');
-      await db.from('device_tokens').upsert({
-        'token': token,
-        'user_id': user.id,
-        'platform': 'android',
-        'updated_at': DateTime.now().toUtc().toIso8601String(),
-      }, onConflict: 'token').select('platform').single();
+      await _registerDeviceToken(token);
       if (mounted) setState(() => pushDiagnostic =
           'USPJEH: token je upisan u Supabase. Dozvola: ' + settings.authorizationStatus.toString() + '.');
     } catch (e) {
-      if (mounted) setState(() => pushDiagnostic = 'GREŠKA: ' + e.toString());
+      if (mounted) {
+        setState(() => pushDiagnostic =
+            (pushDiagnostic ?? '') + '\\nGREŠKA: ' + e.toString());
+      }
     } finally {
       if (mounted) setState(() => checkingPush = false);
     }

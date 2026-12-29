@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -6,14 +8,67 @@ import 'package:webview_flutter/webview_flutter.dart';
 const red = Color(0xFFC71925);
 const dark = Color(0xFF202124);
 
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   const url = String.fromEnvironment('SUPABASE_URL');
   const key = String.fromEnvironment('SUPABASE_ANON_KEY');
   if (url.isNotEmpty && key.isNotEmpty) {
     await Supabase.initialize(url: url, anonKey: key);
   }
   runApp(const BijeloPoljeApp());
+  if (url.isNotEmpty && key.isNotEmpty) {
+    _configurePushNotifications();
+  }
+}
+
+Future<void> _configurePushNotifications() async {
+  try {
+    final messaging = FirebaseMessaging.instance;
+    await messaging.requestPermission(
+      alert: true, badge: true, sound: true,
+    );
+    Future<void> saveToken(String token) async {
+      try {
+        await db.from('device_tokens').upsert({
+          'token': token,
+          'platform': 'android',
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        }, onConflict: 'token');
+      } catch (e) {
+        debugPrint('FCM token registration failed: $e');
+      }
+    }
+
+    final token = await messaging.getToken();
+    if (token != null) await saveToken(token);
+    messaging.onTokenRefresh.listen(saveToken);
+    FirebaseMessaging.onMessageOpenedApp.listen(_openNewsFromPush);
+    final initialMessage = await messaging.getInitialMessage();
+    if (initialMessage != null) {
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      await _openNewsFromPush(initialMessage);
+    }
+  } catch (e) {
+    debugPrint('Push notification setup failed: $e');
+  }
+}
+
+Future<void> _openNewsFromPush(RemoteMessage message) async {
+  final newsId = message.data['news_id']?.toString();
+  if (newsId == null || newsId.isEmpty || !backendReady) return;
+  try {
+    final row = await db.from('news').select('*').eq('id', newsId).maybeSingle();
+    if (row == null) return;
+    final item = NewsItem.fromMap(Map<String, dynamic>.from(row));
+    appNavigatorKey.currentState?.push(
+      MaterialPageRoute(builder: (_) => NewsDetailPage(item: item)),
+    );
+  } catch (e) {
+    debugPrint('Could not open news from notification: $e');
+  }
 }
 
 bool get backendReady {
@@ -1245,7 +1300,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
     }
     setState(() => saving = true);
     try {
-      await db.from('news').insert({
+      final publishedNews = await db.from('news').insert({
         'title': title.text.trim(),
         'summary': summary.text.trim(),
         'content': body.text.trim(),
@@ -1254,7 +1309,21 @@ class _AdminDashboardState extends State<AdminDashboard> {
         'is_published': true,
         'author_id': db.auth.currentUser!.id,
         'published_at': DateTime.now().toIso8601String(),
-      });
+      }).select('id, title, summary').single();
+      try {
+        await db.functions.invoke(
+          'send-news-notification',
+          body: {
+            'news_id': publishedNews['id'].toString(),
+            'title': publishedNews['title']?.toString() ?? title.text.trim(),
+            'body': (publishedNews['summary']?.toString().trim().isNotEmpty ?? false)
+                ? publishedNews['summary'].toString()
+                : 'Pročitajte novu vijest na portalu Bijelo Polje sajt.',
+          },
+        );
+      } catch (pushError) {
+        debugPrint('Vijest je objavljena, ali push nije poslat: $pushError');
+      }
       title.clear();
       summary.clear();
       body.clear();

@@ -1,0 +1,152 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function decodeBase64(value: string): Uint8Array {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+async function getGoogleAccessToken(clientEmail: string, privateKeyPem: string) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claims = base64Url(new TextEncoder().encode(JSON.stringify({
+    iss: clientEmail,
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  })));
+  const unsigned = `${header}.${claims}`;
+  const pem = privateKeyPem.replace(/\\n/g, "\n").replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    decodeBase64(pem),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    new TextEncoder().encode(unsigned),
+  ));
+  const assertion = `${unsigned}.${base64Url(signature)}`;
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  const result = await response.json();
+  if (!response.ok || !result.access_token) {
+    throw new Error("Google OAuth token request failed: " + JSON.stringify(result));
+  }
+  return result.access_token as string;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
+
+  try {
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) return jsonResponse({ error: "Prijava je obavezna." }, 401);
+
+    const callerClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: userData, error: userError } = await callerClient.auth.getUser();
+    if (userError || !userData.user) return jsonResponse({ error: "Nevažeća prijava." }, 401);
+
+    const { data: profile, error: profileError } = await callerClient
+      .from("profiles")
+      .select("role, is_approved")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+    if (profileError || profile?.role !== "admin" || profile?.is_approved !== true) {
+      return jsonResponse({ error: "Samo odobreni administrator može slati obavještenja." }, 403);
+    }
+
+    const payload = await req.json();
+    const newsId = String(payload.news_id ?? "").trim();
+    const title = String(payload.title ?? "").trim();
+    const body = String(payload.body ?? "").trim();
+    if (!newsId || !title) return jsonResponse({ error: "Nedostaje ID ili naslov vijesti." }, 400);
+
+    const projectId = Deno.env.get("FIREBASE_PROJECT_ID");
+    const clientEmail = Deno.env.get("FIREBASE_CLIENT_EMAIL");
+    const privateKey = Deno.env.get("FIREBASE_PRIVATE_KEY");
+    if (!projectId || !clientEmail || !privateKey) {
+      return jsonResponse({ error: "Firebase serverski ključevi nijesu podešeni." }, 500);
+    }
+
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: devices, error: devicesError } = await adminClient
+      .from("device_tokens").select("token");
+    if (devicesError) throw devicesError;
+    if (!devices?.length) return jsonResponse({ sent: 0, message: "Još nema registrovanih uređaja." });
+
+    const accessToken = await getGoogleAccessToken(clientEmail, privateKey);
+    const results = await Promise.all(devices.map(async ({ token }: { token: string }) => {
+      const response = await fetch(
+        `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: {
+              token,
+              notification: { title, body: body || "Pročitajte novu vijest na portalu Bijelo Polje sajt." },
+              data: { news_id: newsId },
+              android: { priority: "HIGH" },
+            },
+          }),
+        },
+      );
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const errorText = JSON.stringify(result);
+        if (errorText.includes("UNREGISTERED") || errorText.includes("NOT_FOUND")) {
+          await adminClient.from("device_tokens").delete().eq("token", token);
+        }
+        return { ok: false, error: errorText };
+      }
+      return { ok: true };
+    }));
+
+    const sent = results.filter((item) => item.ok).length;
+    return jsonResponse({ sent, failed: results.length - sent, total: results.length });
+  } catch (error) {
+    console.error("send-news-notification failed", error);
+    return jsonResponse({ error: String(error) }, 500);
+  }
+});

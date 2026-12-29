@@ -85,6 +85,39 @@ jobs:
             List<Map<String, dynamic>> categories = [];
             List<Map<String, dynamic>> allNews = [];
             List<Map<String, dynamic>> pendingUsers = [];
+            String? pushDiagnostic;
+            bool checkingPush = false;
+
+            Future<void> testPushRegistration() async {
+              setState(() {
+                checkingPush = true;
+                pushDiagnostic = 'Provjeravam Firebase token...';
+              });
+              try {
+                final user = db.auth.currentUser;
+                if (user == null) throw Exception('Nema aktivne prijave.');
+                final messaging = FirebaseMessaging.instance;
+                final settings = await messaging.requestPermission(
+                  alert: true, badge: true, sound: true);
+                final token = await messaging.getToken();
+                if (token == null || token.isEmpty) {
+                  throw Exception('Firebase nije vratio FCM token.');
+                }
+                if (mounted) setState(() => pushDiagnostic =
+                  'Firebase token dobijen (' + token.length.toString() + ' znakova). Upisujem u Supabase...');
+                await db.from('device_tokens').upsert({
+                  'token': token,
+                  'platform': 'android',
+                  'updated_at': DateTime.now().toUtc().toIso8601String(),
+                }, onConflict: 'token').select('platform').single();
+                if (mounted) setState(() => pushDiagnostic =
+                  'USPJEH: FCM token je upisan u Supabase. Dozvola: ' + settings.authorizationStatus.toString());
+              } catch (e) {
+                if (mounted) setState(() => pushDiagnostic = 'GREŠKA: ' + e.toString());
+              } finally {
+                if (mounted) setState(() => checkingPush = false);
+              }
+            }
 
             @override
             void initState() {
@@ -605,6 +638,31 @@ jobs:
                     const Text('BIJELO POLJE SAJT',
                       style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                     const Text('Administratorski panel'),
+                    Card(
+                      color: const Color(0xFFFFF1F1),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('PUSH OBAVJEŠTENJA – PROVJERA',
+                              style: TextStyle(fontWeight: FontWeight.w900, color: red)),
+                            const SizedBox(height: 6),
+                            const Text('Ovdje provjeravamo da li telefon dobija Firebase token i da li se čuva u Supabase bazi.'),
+                            const SizedBox(height: 10),
+                            SizedBox(width: double.infinity,
+                              child: FilledButton.icon(
+                                onPressed: checkingPush ? null : testPushRegistration,
+                                icon: const Icon(Icons.notifications_active),
+                                label: Text(checkingPush ? 'PROVJERAVAM...' : 'PROVJERI PUSH TOKEN'))),
+                            if (pushDiagnostic != null) ...[
+                              const SizedBox(height: 8),
+                              SelectableText(pushDiagnostic!, style: const TextStyle(fontSize: 12)),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                     Card(
                       child: ListTile(
                         leading: const Icon(Icons.comment_outlined, color: red),

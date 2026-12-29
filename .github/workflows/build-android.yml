@@ -740,10 +740,35 @@ jobs:
           cp google-services.json "$PROJECT_DIR/android/app/google-services.json"
           SETTINGS="$PROJECT_DIR/android/settings.gradle.kts"
           APP_GRADLE="$PROJECT_DIR/android/app/build.gradle.kts"
-          grep -q 'com.google.gms.google-services' "$SETTINGS" || \
-            sed -i '/^plugins {/a\\    id("com.google.gms.google-services") version "4.4.2" apply false' "$SETTINGS"
-          grep -q 'com.google.gms.google-services' "$APP_GRADLE" || \
-            sed -i '/^plugins {/a\\    id("com.google.gms.google-services")' "$APP_GRADLE"
+          SETTINGS="$SETTINGS" APP_GRADLE="$APP_GRADLE" python - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          settings = Path(os.environ["SETTINGS"])
+          app_gradle = Path(os.environ["APP_GRADLE"])
+          settings_text = settings.read_text(encoding="utf-8")
+          if "com.google.gms.google-services" not in settings_text:
+              settings_text, count = re.subn(
+                  r"(?m)^plugins\\s*\\{",
+                  'plugins {\\n    id("com.google.gms.google-services") version "4.4.2" apply false',
+                  settings_text, count=1,
+              )
+              if count != 1:
+                  raise SystemExit("Gradle settings plugins block not found")
+              settings.write_text(settings_text, encoding="utf-8")
+
+          app_text = app_gradle.read_text(encoding="utf-8")
+          if "com.google.gms.google-services" not in app_text:
+              app_text, count = re.subn(
+                  r"(?m)^plugins\\s*\\{",
+                  'plugins {\\n    id("com.google.gms.google-services")',
+                  app_text, count=1,
+              )
+              if count != 1:
+                  raise SystemExit("App Gradle plugins block not found")
+              app_gradle.write_text(app_text, encoding="utf-8")
+          PY
 
       - name: Add Internet permission
         run: |

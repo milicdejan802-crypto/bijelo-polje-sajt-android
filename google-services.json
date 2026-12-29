@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "825883416624",
+    "project_id": "bijelo-polje-sajt-682f7",
+    "storage_bucket": "bijelo-polje-sajt-682f7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:825883416624:android:e76c4912fe5be70a1575f5",
+        "android_client_info": {
+          "package_name": "com.example.bijelo_polje_sajt"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDSlE_aPcF2NfZerd_3JR7gEmBR-npUK0Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

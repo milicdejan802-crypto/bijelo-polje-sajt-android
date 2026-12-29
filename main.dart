@@ -30,21 +30,41 @@ Future<void> _configurePushNotifications() async {
     await messaging.requestPermission(
       alert: true, badge: true, sound: true,
     );
+    // Registracija se ponavlja nakon prijave korisnika, jer baza može
+    // zahtijevati autentifikovanu sesiju za upis tokena.
     Future<void> saveToken(String token) async {
+      if (db.auth.currentUser == null) {
+        debugPrint('FCM token nije upisan: korisnik još nije prijavljen.');
+        return;
+      }
       try {
         await db.from('device_tokens').upsert({
           'token': token,
           'platform': 'android',
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         }, onConflict: 'token');
+        debugPrint('FCM token uspješno upisan u device_tokens.');
       } catch (e) {
         debugPrint('FCM token registration failed: $e');
       }
     }
 
     final token = await messaging.getToken();
-    if (token != null) await saveToken(token);
+    if (token != null && db.auth.currentUser != null) {
+      await saveToken(token);
+    } else if (token == null) {
+      debugPrint('Firebase nije vratio FCM token.');
+    }
     messaging.onTokenRefresh.listen(saveToken);
+    db.auth.onAuthStateChange.listen((data) {
+      if (data.session != null) {
+        messaging.getToken().then((value) {
+          if (value != null) saveToken(value);
+        }).catchError((e) {
+          debugPrint('FCM token refresh after login failed: $e');
+        });
+      }
+    });
     FirebaseMessaging.onMessageOpenedApp.listen(_openNewsFromPush);
     final initialMessage = await messaging.getInitialMessage();
     if (initialMessage != null) {
@@ -1091,6 +1111,22 @@ class _AuthPageState extends State<AuthPage> {
         }
         final role = '${p['role'] ?? 'reader'}';
         final isApproved = p['is_approved'] == true;
+        if (isApproved) {
+          // Osiguraj da se FCM token upiše tek nakon prijave.
+          try {
+            final fcmToken = await FirebaseMessaging.instance.getToken();
+            if (fcmToken != null) {
+              await db.from('device_tokens').upsert({
+                'token': fcmToken,
+                'platform': 'android',
+                'updated_at': DateTime.now().toUtc().toIso8601String(),
+              }, onConflict: 'token');
+              debugPrint('FCM token registered after sign-in.');
+            }
+          } catch (pushError) {
+            debugPrint('FCM token save after sign-in failed: $pushError');
+          }
+        }
         if (!isApproved) {
           await db.auth.signOut();
           message =

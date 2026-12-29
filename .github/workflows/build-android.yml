@@ -732,6 +732,19 @@ jobs:
           cd "$PROJECT_DIR"
           flutter create . --platforms=android --project-name=bijelo_polje_sajt
 
+      - name: Configure Firebase Android
+        run: |
+          set -e
+          test -f google-services.json
+          mkdir -p "$PROJECT_DIR/android/app"
+          cp google-services.json "$PROJECT_DIR/android/app/google-services.json"
+          SETTINGS="$PROJECT_DIR/android/settings.gradle.kts"
+          APP_GRADLE="$PROJECT_DIR/android/app/build.gradle.kts"
+          grep -q 'com.google.gms.google-services' "$SETTINGS" || \
+            sed -i '/^plugins {/a\\    id("com.google.gms.google-services") version "4.4.2" apply false' "$SETTINGS"
+          grep -q 'com.google.gms.google-services' "$APP_GRADLE" || \
+            sed -i '/^plugins {/a\\    id("com.google.gms.google-services")' "$APP_GRADLE"
+
       - name: Add Internet permission
         run: |
           grep -q 'android.permission.INTERNET' "$PROJECT_DIR/android/app/src/main/AndroidManifest.xml" || \
@@ -770,11 +783,13 @@ jobs:
           dart run flutter_launcher_icons:main
 
           sed -i 's/android:label="[^"]*"/android:label="Bijelo Polje sajt"/' android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.POST_NOTIFICATIONS' android/app/src/main/AndroidManifest.xml || \
+            sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>' android/app/src/main/AndroidManifest.xml
 
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          dart pub add image_picker webview_flutter
+          dart pub add image_picker webview_flutter firebase_core firebase_messaging
           flutter pub get
 
       - name: Disable broken Android release lint check

@@ -83,6 +83,7 @@ class BijeloPoljeApp extends StatelessWidget {
   const BijeloPoljeApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
+        navigatorKey: appNavigatorKey,
         title: 'Bijelo Polje sajt',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(

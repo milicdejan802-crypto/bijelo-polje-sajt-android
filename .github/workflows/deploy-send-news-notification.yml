@@ -38,3 +38,5 @@ jobs:
           supabase functions deploy send-news-notification \
             --project-ref lyzbuetjuyedeasaqfkf \
             --yes
+
+# Redeploy trigger after Firebase private-key normalization.

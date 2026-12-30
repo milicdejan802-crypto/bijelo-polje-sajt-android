@@ -124,14 +124,14 @@ Deno.serve(async (req) => {
     if (devicesError) throw devicesError;
     if (!devices?.length) return jsonResponse({ sent: 0, message: "Još nema registrovanih uređaja." });
 
-    const accessToken = await getGoogleAccessToken(clientEmail, privateKey);
+    const googleAccessToken = await getGoogleAccessToken(clientEmail, privateKey);
     const results = await Promise.all(devices.map(async ({ token }: { token: string }) => {
       const response = await fetch(
         `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`,
         {
           method: "POST",
           headers: {
-            Authorization: `Bearer ${accessToken}`,
+            Authorization: `Bearer ${googleAccessToken}`,
             "Content-Type": "application/json",
           },
           body: JSON.stringify({

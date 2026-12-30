@@ -38,4 +38,5 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: |
           supabase functions deploy register-device-token \
-            --project-ref lyzbuetjuyedeasaqfkf
+            --project-ref lyzbuetjuyedeasaqfkf \
+            --yes

@@ -242,9 +242,9 @@ Deno.serve(async (req) => {
 
     const configuredProjectId = Deno.env.get("FIREBASE_PROJECT_ID")?.trim() ?? "";
     const configuredClientEmail = (Deno.env.get("FIREBASE_CLIENT_EMAIL") ?? "")
-      .trim()
-      .replace(/^["']+|["']+$/g, "")
-      .trim();
+      .replace(/^\\uFEFF/, "")
+      .replace(/[\\s\\u200B-\\u200D\\u2060]/g, "")
+      .replace(/^["']+|["']+$/g, "");
     const privateKeySecret = Deno.env.get("FIREBASE_PRIVATE_KEY") ?? "";
     if (!privateKeySecret.trim()) {
       return jsonResponse({ error: "Nedostaje FIREBASE_PRIVATE_KEY u Supabase Secrets." }, 500);
@@ -257,9 +257,9 @@ Deno.serve(async (req) => {
     const account = readServiceAccount(privateKeySecret);
     const projectId = account.projectId || configuredProjectId;
     const clientEmail = (account.clientEmail || configuredClientEmail)
-      .trim()
-      .replace(/^["']+|["']+$/g, "")
-      .trim();
+      .replace(/^\\uFEFF/, "")
+      .replace(/[\\s\\u200B-\\u200D\\u2060]/g, "")
+      .replace(/^["']+|["']+$/g, "");
     const privateKey = account.privateKey || privateKeySecret;
 
     if (!projectId || !clientEmail || !privateKey) {
@@ -271,9 +271,20 @@ Deno.serve(async (req) => {
         fullServiceAccountJsonDetected: account.isServiceAccount,
       }, 500);
     }
-    if (!clientEmail.endsWith(".iam.gserviceaccount.com")) {
+    if (!clientEmail.toLowerCase().endsWith(".iam.gserviceaccount.com") || !clientEmail.includes("@")) {
+      // Safe diagnostics only: never return or log the secret value itself.
       return jsonResponse({
-        error: "FIREBASE_CLIENT_EMAIL nije email Google servisnog naloga. Koristite client_email iz Firebase service-account JSON datoteke.",
+        error: "FIREBASE_CLIENT_EMAIL nije prepoznat kao Google service-account email.",
+        diagnostic: {
+          source: account.clientEmail ? "FIREBASE_PRIVATE_KEY_JSON" : "FIREBASE_CLIENT_EMAIL_SECRET",
+          length: clientEmail.length,
+          hasAtSign: clientEmail.includes("@"),
+          hasGoogleServiceAccountDomain: clientEmail.toLowerCase().endsWith(".iam.gserviceaccount.com"),
+          hasWhitespace: /\\s/.test(clientEmail),
+          firstCharacterCode: clientEmail.charCodeAt(0) || null,
+          lastCharacterCode: clientEmail.charCodeAt(clientEmail.length - 1) || null,
+          fullServiceAccountJsonDetected: account.isServiceAccount,
+        },
       }, 500);
     }
 

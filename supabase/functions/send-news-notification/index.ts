@@ -99,8 +99,8 @@ Deno.serve(async (req) => {
       .select("role, is_approved")
       .eq("id", userData.user.id)
       .maybeSingle();
-    if (profileError || profile?.role !== "admin" || profile?.is_approved !== true) {
-      return jsonResponse({ error: "Samo odobreni administrator može slati obavještenja." }, 403);
+    if (profileError || !["admin", "journalist"].includes(profile?.role ?? "") || profile?.is_approved !== true) {
+      return jsonResponse({ error: "Samo odobreni administrator ili novinar može slati obavještenja." }, 403);
     }
 
     const payload = await req.json();

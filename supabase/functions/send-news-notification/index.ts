@@ -341,13 +341,32 @@ Deno.serve(async (req) => {
         if (errorText.includes("UNREGISTERED") || errorText.includes("NOT_FOUND")) {
           await adminClient.from("device_tokens").delete().eq("token", token);
         }
-        return { ok: false, error: errorText };
+        // Return only safe FCM diagnostics. Never expose device registration tokens.
+        return {
+          ok: false,
+          errorCode: result?.error?.status ?? null,
+          errorMessage: result?.error?.message ?? errorText,
+        };
       }
-      return { ok: true };
+      // FCM acceptance is not proof of device display/delivery.
+      return { ok: true, messageName: result?.name ?? null };
     }));
 
     const sent = results.filter((item) => item.ok).length;
-    return jsonResponse({ sent, failed: results.length - sent, total: results.length });
+    const failed = results.length - sent;
+    console.log("send-news-notification FCM summary:", {
+      sent,
+      failed,
+      total: results.length,
+      results,
+    });
+    return jsonResponse({
+      sent,
+      failed,
+      total: results.length,
+      results,
+      note: "sent znači da je FCM prihvatio poruku, ne potvrdu da ju je Android prikazao.",
+    });
   } catch (error) {
     console.error("send-news-notification failed", error);
     return jsonResponse({ error: String(error) }, 500);

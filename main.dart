@@ -97,7 +97,7 @@ SupabaseClient get db => Supabase.instance.client;
 
 Future<void> _registerDeviceToken(String token) async {
   final response = await db.functions.invoke(
-    'register-device-token',
+    'quick-function',
     body: {'token': token},
   );
   if (response.status < 200 || response.status >= 300) {

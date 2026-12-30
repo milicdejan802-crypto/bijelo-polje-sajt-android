@@ -77,6 +77,9 @@ function decodeBase64(value: string): Uint8Array {
     .replace(/\\r\\n/g, "\n")
     .replace(/\\n/g, "\n")
     .replace(/\\r/g, "\n")
+    // Accept PEM labels even if copy/paste removed their leading dashes.
+    .replace(/-?\s*BEGIN\s+(?:RSA\s+)?PRIVATE\s+KEY\s*-?/gi, "")
+    .replace(/-?\s*END\s+(?:RSA\s+)?PRIVATE\s+KEY\s*-?/gi, "")
     .replace(/-----BEGIN [^-]+-----/g, "")
     .replace(/-----END [^-]+-----/g, "")
     .replace(/\s/g, "");

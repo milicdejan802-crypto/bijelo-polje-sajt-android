@@ -74,10 +74,9 @@ async function getGoogleAccessToken(clientEmail: string, privateKeyPem: string) 
     exp: now + 3600,
   })));
   const unsigned = `${header}.${claims}`;
-  const pem = privateKeyPem.replace(/\\n/g, "\n").replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
   const key = await crypto.subtle.importKey(
     "pkcs8",
-    decodeBase64(pem),
+    decodeBase64(privateKeyPem),
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
     ["sign"],

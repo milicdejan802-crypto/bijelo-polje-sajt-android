@@ -22,23 +22,37 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function decodeBase64(value: string): Uint8Array {
-  // Accept the raw PEM key, escaped PEM, or the complete Firebase
-  // service-account JSON pasted into the Supabase secret.
-  let source = value.trim();
+  // Supabase secrets may contain a raw PEM, a JSON string, or the
+  // complete Firebase service-account JSON. Normalize all supported forms.
+  let source = value.replace(/^\\uFEFF/, "").trim();
+
+  // Some dashboards/paste paths preserve the entire JSON as a quoted string.
+  if ((source.startsWith('"') && source.endsWith('"')) || (source.startsWith("'") && source.endsWith("'"))) {
+    try {
+      const decoded = JSON.parse(source);
+      if (typeof decoded === "string") source = decoded.trim();
+    } catch {
+      source = source.slice(1, -1).trim();
+    }
+  }
+
+  // Extract private_key from a complete JSON document, including JSON
+  // documents pasted with escaped quotes/newlines.
   if (source.startsWith("{")) {
     try {
       const parsed = JSON.parse(source);
       if (typeof parsed.private_key === "string") source = parsed.private_key;
     } catch {
-      // Continue with the raw value so the error below remains explicit.
+      // Try the field matcher below for an escaped JSON representation.
     }
-  } else {
-    const fieldMatch = source.match(/"private_key"\s*:\s*("(?:\\.|[^"\\])*")/);
+  }
+  if (!source.includes("-----BEGIN") && source.includes("private_key")) {
+    const fieldMatch = source.match(/["\\\\]?private_key["\\\\]?\\s*:\\s*("(?:\\\\.|[^"\\\\])*")/);
     if (fieldMatch) {
       try {
         source = JSON.parse(fieldMatch[1]);
       } catch {
-        // Continue with the raw value.
+        // Keep the original source so validation returns a useful error.
       }
     }
   }
@@ -46,14 +60,24 @@ function decodeBase64(value: string): Uint8Array {
   const normalized = source
     .trim()
     .replace(/^["']|["']$/g, "")
-    .replace(/\\r\\n/g, "\n")
-    .replace(/\\n/g, "\n")
-    .replace(/\\r/g, "\n")
+    .replace(/\\\\r\\\\n/g, "\\n")
+    .replace(/\\\\n/g, "\\n")
+    .replace(/\\\\r/g, "\\n")
     .replace(/-----BEGIN [^-]+-----|-----END [^-]+-----/g, "")
-    .replace(/\s/g, "");
+    .replace(/\\s/g, "");
+
   if (!normalized || !/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
-    throw new Error("FIREBASE_PRIVATE_KEY nije ispravan. U Supabase unesite samo vrijednost private_key iz Firebase JSON datoteke ili cijeli JSON fajl.");
+    console.error("FIREBASE_PRIVATE_KEY format check failed (value hidden):", {
+      length: value.length,
+      startsWithPem: value.includes("-----BEGIN"),
+      containsJsonField: value.includes("private_key"),
+      hasRealNewlines: value.includes("\\n"),
+      hasEscapedNewlines: value.includes("\\\\n"),
+      firstCharacterCode: value.trim().charCodeAt(0) || null,
+    });
+    throw new Error("FIREBASE_PRIVATE_KEY format nije prepoznat. U Supabase unesite cijelu vrijednost private_key (uključujući BEGIN/END redove), bez naziva polja i bez dodatnih navodnika.");
   }
+
   const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
   try {
     const binary = atob(padded);

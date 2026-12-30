@@ -94,12 +94,27 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Nevažeća ili istekla prijavna sesija." }, 401);
     }
 
-    const { data: profile, error: profileError } = await callerClient
+    // Use service role for the profile lookup after the caller's JWT has
+    // been validated. The anon client above does not carry the caller JWT
+    // on PostgREST requests, so an RLS-protected profiles read can fail.
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: profile, error: profileError } = await adminClient
       .from("profiles")
       .select("role, is_approved")
       .eq("id", userData.user.id)
       .maybeSingle();
-    if (profileError || !["admin", "journalist"].includes(profile?.role ?? "") || profile?.is_approved !== true) {
+    if (profileError) {
+      console.error("send-news-notification profile lookup failed:", profileError.message);
+      return jsonResponse({ error: "Nije moguće provjeriti korisnički profil." }, 500);
+    }
+    if (!profile || !["admin", "journalist"].includes(profile.role ?? "") || profile.is_approved !== true) {
+      console.error("send-news-notification permission denied:", {
+        user_id: userData.user.id,
+        role: profile?.role ?? null,
+        is_approved: profile?.is_approved ?? null,
+      });
       return jsonResponse({ error: "Samo odobreni administrator ili novinar može slati obavještenja." }, 403);
     }
 
@@ -116,9 +131,6 @@ Deno.serve(async (req) => {
       return jsonResponse({ error: "Firebase serverski ključevi nijesu podešeni." }, 500);
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
     const { data: devices, error: devicesError } = await adminClient
       .from("device_tokens").select("token");
     if (devicesError) throw devicesError;

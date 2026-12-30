@@ -2,6 +2,12 @@ name: Deploy register-device-token to Supabase
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "supabase/functions/register-device-token/**"
+      - ".github/workflows/deploy-register-device-token.yml"
 
 permissions:
   contents: read

@@ -110,6 +110,39 @@ function decodeBase64(value: string): Uint8Array {
   }
 }
 
+function readServiceAccount(raw: string) {
+  let source = String(raw ?? "").replace(/^\\uFEFF/, "").trim();
+
+  // Supabase secrets are sometimes pasted as a JSON document or as a
+  // JSON-escaped string. Unwrap only the outer string; never log its contents.
+  for (let i = 0; i < 2 && source.startsWith('"') && source.endsWith('"'); i++) {
+    try {
+      const decoded = JSON.parse(source);
+      if (typeof decoded !== "string") break;
+      source = decoded.trim();
+    } catch {
+      break;
+    }
+  }
+
+  if (source.startsWith("{")) {
+    try {
+      const account = JSON.parse(source);
+      if (account && typeof account === "object") {
+        return {
+          projectId: typeof account.project_id === "string" ? account.project_id.trim() : "",
+          clientEmail: typeof account.client_email === "string" ? account.client_email.trim() : "",
+          privateKey: typeof account.private_key === "string" ? account.private_key : "",
+          isServiceAccount: account.type === "service_account",
+        };
+      }
+    } catch {
+      // A raw PEM or a copied private_key field is handled by decodeBase64.
+    }
+  }
+  return { projectId: "", clientEmail: "", privateKey: source, isServiceAccount: false };
+}
+
 async function getGoogleAccessToken(clientEmail: string, privateKeyPem: string) {
   const now = Math.floor(Date.now() / 1000);
   const header = base64Url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
@@ -207,11 +240,35 @@ Deno.serve(async (req) => {
     const body = String(payload.body ?? "").trim();
     if (!newsId || !title) return jsonResponse({ error: "Nedostaje ID ili naslov vijesti." }, 400);
 
-    const projectId = Deno.env.get("FIREBASE_PROJECT_ID");
-    const clientEmail = Deno.env.get("FIREBASE_CLIENT_EMAIL");
-    const privateKey = Deno.env.get("FIREBASE_PRIVATE_KEY");
+    const configuredProjectId = Deno.env.get("FIREBASE_PROJECT_ID")?.trim() ?? "";
+    const configuredClientEmail = Deno.env.get("FIREBASE_CLIENT_EMAIL")?.trim() ?? "";
+    const privateKeySecret = Deno.env.get("FIREBASE_PRIVATE_KEY") ?? "";
+    if (!privateKeySecret.trim()) {
+      return jsonResponse({ error: "Nedostaje FIREBASE_PRIVATE_KEY u Supabase Secrets." }, 500);
+    }
+
+    // If FIREBASE_PRIVATE_KEY contains the complete Firebase service-account
+    // JSON, use project_id, client_email and private_key from that same file.
+    // This prevents a stale/mismatched email secret from producing
+    // Google's "invalid_grant: account not found" response.
+    const account = readServiceAccount(privateKeySecret);
+    const projectId = account.projectId || configuredProjectId;
+    const clientEmail = account.clientEmail || configuredClientEmail;
+    const privateKey = account.privateKey || privateKeySecret;
+
     if (!projectId || !clientEmail || !privateKey) {
-      return jsonResponse({ error: "Firebase serverski ključevi nijesu podešeni." }, 500);
+      return jsonResponse({
+        error: "Firebase konfiguracija nije potpuna. Potrebni su project_id, client_email i private_key iz istog service-account JSON dokumenta.",
+        hasProjectId: Boolean(projectId),
+        hasClientEmail: Boolean(clientEmail),
+        hasPrivateKey: Boolean(privateKey),
+        fullServiceAccountJsonDetected: account.isServiceAccount,
+      }, 500);
+    }
+    if (!clientEmail.endsWith(".iam.gserviceaccount.com")) {
+      return jsonResponse({
+        error: "FIREBASE_CLIENT_EMAIL nije email Google servisnog naloga. Koristite client_email iz Firebase service-account JSON datoteke.",
+      }, 500);
     }
 
     const { data: devices, error: devicesError } = await adminClient

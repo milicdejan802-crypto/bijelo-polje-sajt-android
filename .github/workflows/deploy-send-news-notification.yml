@@ -39,4 +39,4 @@ jobs:
             --project-ref lyzbuetjuyedeasaqfkf \
             --yes
 
-# Redeploy trigger after Firebase private-key normalization.
+# Redeploy trigger after Firebase service-account JSON support.

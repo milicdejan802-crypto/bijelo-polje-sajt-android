@@ -33,7 +33,7 @@ function decodeBase64(value: string): Uint8Array {
       // Continue with the raw value so the error below remains explicit.
     }
   } else {
-    const fieldMatch = source.match(/"private_key"\\s*:\\s*("(?:\\\\.|[^"\\\\])*")/);
+    const fieldMatch = source.match(/"private_key"\s*:\s*("(?:\\.|[^"\\])*")/);
     if (fieldMatch) {
       try {
         source = JSON.parse(fieldMatch[1]);
@@ -46,11 +46,11 @@ function decodeBase64(value: string): Uint8Array {
   const normalized = source
     .trim()
     .replace(/^["']|["']$/g, "")
-    .replace(/\\\\r\\\\n/g, "\n")
-    .replace(/\\\\n/g, "\n")
-    .replace(/\\\\r/g, "\n")
+    .replace(/\\r\\n/g, "\n")
+    .replace(/\\n/g, "\n")
+    .replace(/\\r/g, "\n")
     .replace(/-----BEGIN [^-]+-----|-----END [^-]+-----/g, "")
-    .replace(/\\s/g, "");
+    .replace(/\s/g, "");
   if (!normalized || !/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
     throw new Error("FIREBASE_PRIVATE_KEY nije ispravan. U Supabase unesite samo vrijednost private_key iz Firebase JSON datoteke ili cijeli JSON fajl.");
   }

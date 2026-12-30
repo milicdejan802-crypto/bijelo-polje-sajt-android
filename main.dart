@@ -1391,8 +1391,9 @@ class _AdminDashboardState extends State<AdminDashboard> {
         'author_id': db.auth.currentUser!.id,
         'published_at': DateTime.now().toIso8601String(),
       }).select('id, title, summary').single();
+      String? pushErrorMessage;
       try {
-        await db.functions.invoke(
+        final pushResponse = await db.functions.invoke(
           'send-news-notification',
           body: {
             'news_id': publishedNews['id'].toString(),
@@ -1402,13 +1403,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 : 'Pročitajte novu vijest na portalu Bijelo Polje sajt.',
           },
         );
+        debugPrint('Push funkcija odgovorila: ${pushResponse.data}');
       } catch (pushError) {
+        pushErrorMessage = pushError.toString();
         debugPrint('Vijest je objavljena, ali push nije poslat: $pushError');
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Vijest je objavljena, ali push nije poslat: $pushError')),
-          );
-        }
       }
       title.clear();
       summary.clear();
@@ -1416,7 +1414,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
       image.clear();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Vijest je objavljena.')));
+          SnackBar(
+            duration: const Duration(seconds: 8),
+            content: Text(pushErrorMessage == null
+                ? 'Vijest je objavljena. Push funkcija je pozvana.'
+                : 'ČLANAK OBJAVLJEN, PUSH GREŠKA: $pushErrorMessage'),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {

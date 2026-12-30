@@ -73,14 +73,24 @@ Deno.serve(async (req) => {
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const authHeader = req.headers.get("Authorization");
-    if (!authHeader) return jsonResponse({ error: "Prijava je obavezna." }, 401);
+    if (!authHeader?.startsWith("Bearer ")) {
+      return jsonResponse({ error: "Prijava je obavezna: nedostaje Bearer token." }, 401);
+    }
 
+    // Validate the exact access token sent by the Flutter Supabase client.
+    // This matches the working register-device-token function.
+    const accessToken = authHeader.slice(7).trim();
+    if (!accessToken) {
+      return jsonResponse({ error: "Prijavna sesija je prazna." }, 401);
+    }
     const callerClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const { data: userData, error: userError } = await callerClient.auth.getUser();
-    if (userError || !userData.user) return jsonResponse({ error: "Nevažeća prijava." }, 401);
+    const { data: userData, error: userError } = await callerClient.auth.getUser(accessToken);
+    if (userError || !userData.user) {
+      console.error("send-news-notification auth failed:", userError?.message ?? "no user");
+      return jsonResponse({ error: "Nevažeća ili istekla prijavna sesija." }, 401);
+    }
 
     const { data: profile, error: profileError } = await callerClient
       .from("profiles")

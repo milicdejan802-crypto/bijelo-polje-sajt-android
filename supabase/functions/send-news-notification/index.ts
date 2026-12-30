@@ -22,38 +22,57 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function decodeBase64(value: string): Uint8Array {
-  // Accept the raw private_key PEM, a JSON-encoded string, or the complete
-  // Firebase service-account JSON. Never log or return the secret itself.
-  let source = value.replace(/^\uFEFF/, "").trim();
+  // Firebase secrets are accepted as a raw PEM, a JSON string, a complete
+  // service-account JSON document, or a "private_key": "... " field.
+  // Secret material is never included in diagnostics.
+  let source = String(value ?? "").replace(/^\uFEFF/, "").trim();
 
-  // Unwrap a JSON string if the secret was pasted with outer quotes.
-  if ((source.startsWith('"') && source.endsWith('"')) ||
-      (source.startsWith("'") && source.endsWith("'"))) {
+  // Unwrap JSON-encoded string values (including escaped JSON documents).
+  for (let i = 0; i < 2 && source.startsWith('"') && source.endsWith('"'); i++) {
     try {
-      const unwrapped = JSON.parse(source);
-      if (typeof unwrapped === "string") source = unwrapped.trim();
+      const decoded = JSON.parse(source);
+      if (typeof decoded !== "string") break;
+      source = decoded.trim();
     } catch {
-      source = source.slice(1, -1).trim();
+      break;
     }
   }
 
-  // Parse the complete service-account JSON when that was pasted instead
-  // of just its private_key field.
+  // If a full service-account document was supplied, extract private_key.
   if (source.startsWith("{")) {
     try {
       const parsed = JSON.parse(source);
-      if (typeof parsed.private_key !== "string") {
-        throw new Error("JSON nema private_key polje.");
+      if (typeof parsed.private_key === "string") {
+        source = parsed.private_key.trim();
       }
-      source = parsed.private_key;
-    } catch (error) {
-      console.error("FIREBASE_PRIVATE_KEY JSON parsing failed:", String(error));
-      throw new Error("FIREBASE_PRIVATE_KEY JSON nije ispravan ili ne sadrži private_key.");
+    } catch {
+      // Continue with the field/PEM extraction below. This also handles
+      // a copied single JSON property rather than a complete JSON document.
     }
   }
 
-  // Convert literal escaped line endings to real line endings, then remove
-  // PEM wrappers and all whitespace before Base64 decoding.
+  // Handle a pasted JSON property such as "private_key": "-----BEGIN...".
+  if (!source.includes("-----BEGIN PRIVATE KEY-----") && source.includes("private_key")) {
+    const field = source.match(/["']?private_key["']?\s*:\s*"((?:\\.|[^"\\])*)"/s);
+    if (field) {
+      try {
+        source = JSON.parse('"' + field[1] + '"').trim();
+      } catch {
+        // The PEM extraction below may still recover a complete key.
+      }
+    }
+  }
+
+  // Extract only the PEM block even if the dashboard value contains
+  // surrounding labels, quotes, or other copied text.
+  const beginMarker = "-----BEGIN PRIVATE KEY-----";
+  const endMarker = "-----END PRIVATE KEY-----";
+  const begin = source.indexOf(beginMarker);
+  const finish = source.indexOf(endMarker);
+  if (begin >= 0 && finish > begin) {
+    source = source.slice(begin, finish + endMarker.length);
+  }
+
   const normalized = source
     .replace(/\\r\\n/g, "\n")
     .replace(/\\n/g, "\n")
@@ -62,15 +81,21 @@ function decodeBase64(value: string): Uint8Array {
     .replace(/-----END [^-]+-----/g, "")
     .replace(/\s/g, "");
 
+  const diagnostics = {
+    length: value.length,
+    trimmedLength: source.length,
+    startsWithPem: value.includes("-----BEGIN"),
+    containsJsonField: value.includes("private_key"),
+    containsLiteralNewlineEscape: value.includes("\\n"),
+    containsRealNewline: value.includes("\n"),
+    firstCharacterCode: value.trim().charCodeAt(0) || null,
+    normalizedLength: normalized.length,
+    invalidCharacterPresent: normalized.length > 0 && !/^[A-Za-z0-9+/]*={0,2}$/.test(normalized),
+  };
+
   if (!normalized || !/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
-    console.error("FIREBASE_PRIVATE_KEY format check failed (secret hidden):", {
-      length: value.length,
-      startsWithPem: value.includes("-----BEGIN"),
-      containsJsonField: value.includes("private_key"),
-      containsLiteralNewlineEscape: value.includes("\\n"),
-      firstCharacterCode: value.trim().charCodeAt(0) || null,
-    });
-    throw new Error("FIREBASE_PRIVATE_KEY format nije prepoznat. Potrebna je puna vrijednost private_key iz Firebase JSON datoteke.");
+    console.error("FIREBASE_PRIVATE_KEY format diagnostic (secret hidden):", diagnostics);
+    throw new Error("FIREBASE_PRIVATE_KEY nije prepoznat. Sigurna dijagnostika: " + JSON.stringify(diagnostics));
   }
 
   const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
@@ -78,7 +103,7 @@ function decodeBase64(value: string): Uint8Array {
     const binary = atob(padded);
     return Uint8Array.from(binary, (char) => char.charCodeAt(0));
   } catch {
-    throw new Error("FIREBASE_PRIVATE_KEY nije moguće Base64 dekodirati. Provjerite da je kopiran cijeli private_key.");
+    throw new Error("FIREBASE_PRIVATE_KEY Base64 dekodiranje nije uspjelo (dužina sadržaja: " + normalized.length + ").");
   }
 }
 

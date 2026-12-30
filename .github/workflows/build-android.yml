@@ -239,8 +239,9 @@ jobs:
                 return;
               }
               setState(() => saving = true);
+              String? pushErrorMessage;
               try {
-                await db.from('news').insert({
+                final publishedNews = await db.from('news').insert({
                   'title': title.text.trim(),
                   'summary': summary.text.trim(),
                   'content': body.text.trim(),
@@ -249,13 +250,39 @@ jobs:
                   'is_published': true,
                   'author_id': db.auth.currentUser!.id,
                   'published_at': DateTime.now().toIso8601String(),
-                });
+                }).select('id, title, summary').single();
+
+                try {
+                  final pushResponse = await db.functions.invoke(
+                    'send-news-notification',
+                    body: {
+                      'news_id': publishedNews['id'].toString(),
+                      'title': publishedNews['title']?.toString() ?? title.text.trim(),
+                      'body': (publishedNews['summary']?.toString().trim().isNotEmpty ?? false)
+                          ? publishedNews['summary'].toString()
+                          : 'Pročitajte novu vijest na portalu Bijelo Polje sajt.',
+                    },
+                  );
+                  final data = pushResponse.data;
+                  debugPrint('Push odgovor: $data');
+                  if (data is Map && data['sent'] == 0) {
+                    pushErrorMessage = 'Funkcija je odgovorila, ali nije poslala nijedno obavještenje: $data';
+                  } else if (data is Map && data['failed'] != null && data['failed'] != 0) {
+                    pushErrorMessage = 'Dio obavještenja nije poslat: $data';
+                  }
+                } catch (pushError) {
+                  pushErrorMessage = pushError.toString();
+                  debugPrint('Push slanje nije uspjelo: $pushError');
+                }
+
                 title.clear();
                 summary.clear();
                 body.clear();
                 image.clear();
                 await loadNews();
-                message('Vijest je uspješno objavljena.');
+                message(pushErrorMessage == null
+                    ? 'Vijest je objavljena. Odgovor push servisa je primljen.'
+                    : 'VIJEST JE OBJAVLJENA, ALI PUSH NIJE USPJEO: $pushErrorMessage');
               } catch (e) {
                 message('Objava nije uspjela: $e');
               } finally {
@@ -843,7 +870,7 @@ jobs:
           project = Path(os.environ["PROJECT_DIR"])
           pubspec = project / "pubspec.yaml"
           source = pubspec.read_text(encoding="utf-8")
-          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.5+6", source, count=1)
+          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.6+7", source, count=1)
           if count != 1:
               raise SystemExit("Nije pronađena version stavka u pubspec.yaml")
           pubspec.write_text(updated, encoding="utf-8")
@@ -907,15 +934,15 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bijelopoljesajt-v1.0.5
+          name: bijelopoljesajt-v1.0.6
           path: bijelopoljesajt.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.5
-          name: Bijelo Polje sajt 1.0.5
+          tag_name: v1.0.6
+          name: Bijelo Polje sajt 1.0.6
           generate_release_notes: true
           files: bijelopoljesajt.apk
         env:

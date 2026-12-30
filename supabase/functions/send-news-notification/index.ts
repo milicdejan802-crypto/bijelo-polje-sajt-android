@@ -241,7 +241,10 @@ Deno.serve(async (req) => {
     if (!newsId || !title) return jsonResponse({ error: "Nedostaje ID ili naslov vijesti." }, 400);
 
     const configuredProjectId = Deno.env.get("FIREBASE_PROJECT_ID")?.trim() ?? "";
-    const configuredClientEmail = Deno.env.get("FIREBASE_CLIENT_EMAIL")?.trim() ?? "";
+    const configuredClientEmail = (Deno.env.get("FIREBASE_CLIENT_EMAIL") ?? "")
+      .trim()
+      .replace(/^["']+|["']+$/g, "")
+      .trim();
     const privateKeySecret = Deno.env.get("FIREBASE_PRIVATE_KEY") ?? "";
     if (!privateKeySecret.trim()) {
       return jsonResponse({ error: "Nedostaje FIREBASE_PRIVATE_KEY u Supabase Secrets." }, 500);
@@ -253,7 +256,10 @@ Deno.serve(async (req) => {
     // Google's "invalid_grant: account not found" response.
     const account = readServiceAccount(privateKeySecret);
     const projectId = account.projectId || configuredProjectId;
-    const clientEmail = account.clientEmail || configuredClientEmail;
+    const clientEmail = (account.clientEmail || configuredClientEmail)
+      .trim()
+      .replace(/^["']+|["']+$/g, "")
+      .trim();
     const privateKey = account.privateKey || privateKeySecret;
 
     if (!projectId || !clientEmail || !privateKey) {

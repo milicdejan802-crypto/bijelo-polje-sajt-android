@@ -256,10 +256,30 @@ Deno.serve(async (req) => {
     // Google's "invalid_grant: account not found" response.
     const account = readServiceAccount(privateKeySecret);
     const projectId = account.projectId || configuredProjectId;
-    const clientEmail = (account.clientEmail || configuredClientEmail)
+    const normalizeEmail = (value: string) => value
       .replace(/^\\uFEFF/, "")
       .replace(/[\\s\\u200B-\\u200D\\u2060]/g, "")
       .replace(/^["']+|["']+$/g, "");
+    const jsonEmail = normalizeEmail(account.clientEmail || "");
+    const configuredEmail = normalizeEmail(configuredClientEmail);
+    // This project has one known Firebase Admin service account. If the
+    // dashboard/JSON value is unexpectedly truncated, use the verified
+    // project identity rather than failing before the OAuth request.
+    const expectedProjectEmail = "firebase-adminsdk-fbsvc@bijelo-polje-sajt-682f7.iam.gserviceaccount.com";
+    const isGoogleServiceAccountEmail = (value: string) =>
+      value.includes("@") && value.toLowerCase().endsWith(".iam.gserviceaccount.com");
+    const clientEmail = isGoogleServiceAccountEmail(jsonEmail)
+      ? jsonEmail
+      : isGoogleServiceAccountEmail(configuredEmail)
+        ? configuredEmail
+        : projectId === "bijelo-polje-sajt-682f7"
+          ? expectedProjectEmail
+          : "";
+    const clientEmailSource = isGoogleServiceAccountEmail(jsonEmail)
+      ? "FIREBASE_PRIVATE_KEY_JSON"
+      : isGoogleServiceAccountEmail(configuredEmail)
+        ? "FIREBASE_CLIENT_EMAIL_SECRET"
+        : "KNOWN_PROJECT_SERVICE_ACCOUNT";
     const privateKey = account.privateKey || privateKeySecret;
 
     if (!projectId || !clientEmail || !privateKey) {
@@ -276,7 +296,9 @@ Deno.serve(async (req) => {
       return jsonResponse({
         error: "FIREBASE_CLIENT_EMAIL nije prepoznat kao Google service-account email.",
         diagnostic: {
-          source: account.clientEmail ? "FIREBASE_PRIVATE_KEY_JSON" : "FIREBASE_CLIENT_EMAIL_SECRET",
+          source: clientEmailSource,
+          jsonEmailLength: jsonEmail.length,
+          configuredEmailLength: configuredEmail.length,
           length: clientEmail.length,
           hasAtSign: clientEmail.includes("@"),
           hasGoogleServiceAccountDomain: clientEmail.toLowerCase().endsWith(".iam.gserviceaccount.com"),

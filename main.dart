@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -9,10 +10,34 @@ const red = Color(0xFFC71925);
 const dark = Color(0xFF202124);
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+final FlutterLocalNotificationsPlugin localNotifications =
+    FlutterLocalNotificationsPlugin();
+const AndroidNotificationChannel newsNotificationChannel =
+    AndroidNotificationChannel(
+  'news_updates',
+  'Nove vijesti',
+  description: 'Obavještenja o novim vijestima sa portala Bijelo Polje sajt.',
+  importance: Importance.high,
+);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  await localNotifications.initialize(
+    const InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+    ),
+    onDidReceiveNotificationResponse: (NotificationResponse response) {
+      final newsId = response.payload;
+      if (newsId != null && newsId.isNotEmpty) {
+        _openNewsById(newsId);
+      }
+    },
+  );
+  final androidNotifications = localNotifications
+      .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+  await androidNotifications?.createNotificationChannel(newsNotificationChannel);
   const url = String.fromEnvironment('SUPABASE_URL');
   const key = String.fromEnvironment('SUPABASE_ANON_KEY');
   if (url.isNotEmpty && key.isNotEmpty) {
@@ -61,6 +86,28 @@ Future<void> _configurePushNotifications() async {
         });
       }
     });
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
+      final title = message.notification?.title ??
+          message.data['title']?.toString() ?? 'Bijelo Polje sajt';
+      final body = message.notification?.body ??
+          message.data['body']?.toString() ?? 'Objavljena je nova vijest.';
+      await localNotifications.show(
+        DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        title,
+        body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            newsNotificationChannel.id,
+            newsNotificationChannel.name,
+            channelDescription: newsNotificationChannel.description,
+            importance: Importance.high,
+            priority: Priority.high,
+            icon: '@mipmap/ic_launcher',
+          ),
+        ),
+        payload: message.data['news_id']?.toString(),
+      );
+    });
     FirebaseMessaging.onMessageOpenedApp.listen(_openNewsFromPush);
     final initialMessage = await messaging.getInitialMessage();
     if (initialMessage != null) {
@@ -74,8 +121,19 @@ Future<void> _configurePushNotifications() async {
 
 Future<void> _openNewsFromPush(RemoteMessage message) async {
   final newsId = message.data['news_id']?.toString();
-  if (newsId == null || newsId.isEmpty || !backendReady) return;
+  if (newsId != null && newsId.isNotEmpty) {
+    await _openNewsById(newsId);
+  }
+}
+
+Future<void> _openNewsById(String newsId) async {
+  if (newsId.isEmpty || !backendReady) return;
   try {
+    // Sačekaj da se Flutter Navigator podigne ako je aplikacija tek otvorena.
+    for (var attempt = 0; attempt < 10; attempt++) {
+      if (appNavigatorKey.currentState != null) break;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
     final row = await db.from('news').select('*').eq('id', newsId).maybeSingle();
     if (row == null) return;
     final item = NewsItem.fromMap(Map<String, dynamic>.from(row));

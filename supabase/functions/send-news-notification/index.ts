@@ -22,25 +22,44 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function decodeBase64(value: string): Uint8Array {
-  // Accept PEM values pasted as real newlines, escaped JSON newlines,
-  // or with surrounding quotes. Normalize before decoding.
-  const normalized = value
+  // Accept the raw PEM key, escaped PEM, or the complete Firebase
+  // service-account JSON pasted into the Supabase secret.
+  let source = value.trim();
+  if (source.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(source);
+      if (typeof parsed.private_key === "string") source = parsed.private_key;
+    } catch {
+      // Continue with the raw value so the error below remains explicit.
+    }
+  } else {
+    const fieldMatch = source.match(/"private_key"\\s*:\\s*("(?:\\\\.|[^"\\\\])*")/);
+    if (fieldMatch) {
+      try {
+        source = JSON.parse(fieldMatch[1]);
+      } catch {
+        // Continue with the raw value.
+      }
+    }
+  }
+
+  const normalized = source
     .trim()
     .replace(/^["']|["']$/g, "")
-    .replace(/\\r\\n/g, "\n")
-    .replace(/\\n/g, "\n")
-    .replace(/\\r/g, "\n")
+    .replace(/\\\\r\\\\n/g, "\n")
+    .replace(/\\\\n/g, "\n")
+    .replace(/\\\\r/g, "\n")
     .replace(/-----BEGIN [^-]+-----|-----END [^-]+-----/g, "")
-    .replace(/\s/g, "");
+    .replace(/\\s/g, "");
   if (!normalized || !/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
-    throw new Error("FIREBASE_PRIVATE_KEY nije ispravan PEM/Base64 ključ. Provjerite da je unesen cijeli private_key iz Firebase JSON datoteke.");
+    throw new Error("FIREBASE_PRIVATE_KEY nije ispravan. U Supabase unesite samo vrijednost private_key iz Firebase JSON datoteke ili cijeli JSON fajl.");
   }
   const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
   try {
     const binary = atob(padded);
     return Uint8Array.from(binary, (char) => char.charCodeAt(0));
   } catch {
-    throw new Error("FIREBASE_PRIVATE_KEY nije moguće Base64 dekodirati. Ponovo unesite vrijednost private_key iz Firebase service-account JSON datoteke.");
+    throw new Error("FIREBASE_PRIVATE_KEY nije moguće Base64 dekodirati. Provjerite da je kopiran cijeli private_key.");
   }
 }
 

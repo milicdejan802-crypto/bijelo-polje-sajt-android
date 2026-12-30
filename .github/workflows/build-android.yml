@@ -870,7 +870,7 @@ jobs:
           project = Path(os.environ["PROJECT_DIR"])
           pubspec = project / "pubspec.yaml"
           source = pubspec.read_text(encoding="utf-8")
-          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.6+7", source, count=1)
+          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.7+8", source, count=1)
           if count != 1:
               raise SystemExit("Nije pronađena version stavka u pubspec.yaml")
           pubspec.write_text(updated, encoding="utf-8")
@@ -891,10 +891,26 @@ jobs:
           grep -q 'android.permission.POST_NOTIFICATIONS' android/app/src/main/AndroidManifest.xml || \
             sed -i '/<manifest/a\\    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>' android/app/src/main/AndroidManifest.xml
 
+          # FCM default channel for visible high-priority news notifications.
+          PROJECT_DIR="$PROJECT_DIR" python - <<'PY'
+          import os
+          from pathlib import Path
+          manifest = Path(os.environ["PROJECT_DIR"]) / "android/app/src/main/AndroidManifest.xml"
+          source = manifest.read_text(encoding="utf-8")
+          marker = "com.google.firebase.messaging.default_notification_channel_id"
+          if marker not in source:
+              metadata = '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="news_updates" />\\n'
+              if "</application>" not in source:
+                  raise SystemExit("Android application manifest block not found")
+              source = source.replace("</application>", metadata + "    </application>")
+              manifest.write_text(source, encoding="utf-8")
+          print("FCM default notification channel configured.")
+          PY
+
       - name: Install dependencies
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          dart pub add image_picker webview_flutter firebase_core firebase_messaging
+          dart pub add image_picker webview_flutter firebase_core firebase_messaging flutter_local_notifications
           flutter pub get
 
       - name: Disable broken Android release lint check
@@ -934,15 +950,15 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bijelopoljesajt-v1.0.6
+          name: bijelopoljesajt-v1.0.7
           path: bijelopoljesajt.apk
           if-no-files-found: error
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.6
-          name: Bijelo Polje sajt 1.0.6
+          tag_name: v1.0.7
+          name: Bijelo Polje sajt 1.0.7
           generate_release_notes: true
           files: bijelopoljesajt.apk
         env:

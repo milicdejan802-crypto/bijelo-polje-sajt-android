@@ -1404,6 +1404,11 @@ class _AdminDashboardState extends State<AdminDashboard> {
         );
       } catch (pushError) {
         debugPrint('Vijest je objavljena, ali push nije poslat: $pushError');
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Vijest je objavljena, ali push nije poslat: $pushError')),
+          );
+        }
       }
       title.clear();
       summary.clear();

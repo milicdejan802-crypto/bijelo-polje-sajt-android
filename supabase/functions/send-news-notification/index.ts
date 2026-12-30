@@ -22,8 +22,26 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function decodeBase64(value: string): Uint8Array {
-  const binary = atob(value);
-  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  // Accept PEM values pasted as real newlines, escaped JSON newlines,
+  // or with surrounding quotes. Normalize before decoding.
+  const normalized = value
+    .trim()
+    .replace(/^["']|["']$/g, "")
+    .replace(/\\r\\n/g, "\n")
+    .replace(/\\n/g, "\n")
+    .replace(/\\r/g, "\n")
+    .replace(/-----BEGIN [^-]+-----|-----END [^-]+-----/g, "")
+    .replace(/\s/g, "");
+  if (!normalized || !/^[A-Za-z0-9+/]*={0,2}$/.test(normalized)) {
+    throw new Error("FIREBASE_PRIVATE_KEY nije ispravan PEM/Base64 ključ. Provjerite da je unesen cijeli private_key iz Firebase JSON datoteke.");
+  }
+  const padded = normalized + "=".repeat((4 - (normalized.length % 4)) % 4);
+  try {
+    const binary = atob(padded);
+    return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  } catch {
+    throw new Error("FIREBASE_PRIVATE_KEY nije moguće Base64 dekodirati. Ponovo unesite vrijednost private_key iz Firebase service-account JSON datoteke.");
+  }
 }
 
 async function getGoogleAccessToken(clientEmail: string, privateKeyPem: string) {

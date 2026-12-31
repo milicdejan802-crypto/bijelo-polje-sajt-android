@@ -91,7 +91,7 @@ language sql
 stable
 security definer
 set search_path = public
-as $
+as $$
   select v.option_index, count(*)::bigint
   from public.poll_votes v
   where v.poll_id = target_poll_id
@@ -105,7 +105,7 @@ as $
     )
   group by v.option_index
   order by v.option_index;
-$;
+$$;
 
 revoke all on function public.get_poll_results(uuid) from public;
 grant execute on function public.get_poll_results(uuid) to anon, authenticated;

@@ -706,6 +706,18 @@ jobs:
                     const Divider(height: 30),
                     categoryManager(),
                     const Divider(height: 30),
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.poll_outlined, color: red),
+                        title: const Text('Upravljanje anketama',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: const Text('Kreiranje i zatvaranje anketa'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(
+                          builder: (_) => const PollAdminPage())),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     const MediaAdminPanel(),
                     const SizedBox(height: 30),
                   ],

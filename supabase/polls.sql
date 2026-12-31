@@ -74,9 +74,41 @@ using (
 );
 
 drop policy if exists "Anyone can read poll vote totals" on public.poll_votes;
-create policy "Anyone can read poll vote totals"
-on public.poll_votes for select to anon, authenticated
-using (true);
+drop policy if exists "Users can read own poll vote" on public.poll_votes;
+create policy "Users can read own poll vote"
+on public.poll_votes for select to authenticated
+using (
+  user_id = auth.uid()
+  or exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.role = 'admin' and p.is_approved = true
+  )
+);
+
+create or replace function public.get_poll_results(target_poll_id uuid)
+returns table(option_index integer, vote_count bigint)
+language sql
+stable
+security definer
+set search_path = public
+as $
+  select v.option_index, count(*)::bigint
+  from public.poll_votes v
+  where v.poll_id = target_poll_id
+    and exists (
+      select 1 from public.polls p
+      where p.id = target_poll_id
+        and (p.is_active = true or exists (
+          select 1 from public.profiles pr
+          where pr.id = auth.uid() and pr.role = 'admin' and pr.is_approved = true
+        ))
+    )
+  group by v.option_index
+  order by v.option_index;
+$;
+
+revoke all on function public.get_poll_results(uuid) from public;
+grant execute on function public.get_poll_results(uuid) to anon, authenticated;
 
 drop policy if exists "Signed-in users can vote once in active polls" on public.poll_votes;
 create policy "Signed-in users can vote once in active polls"

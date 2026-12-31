@@ -259,6 +259,7 @@ class _HomePageState extends State<HomePage> {
       _categoryPage(),
       const MediaPage(video: false),
       const MediaPage(video: true),
+      const PollsPage(),
       const AuthPage(),
     ];
     return Scaffold(
@@ -296,6 +297,8 @@ class _HomePageState extends State<HomePage> {
               icon: Icon(Icons.photo_library_outlined), label: 'Galerija'),
           NavigationDestination(
               icon: Icon(Icons.play_circle_outline), label: 'Video'),
+          NavigationDestination(
+              icon: Icon(Icons.poll_outlined), label: 'Ankete'),
           NavigationDestination(
               icon: Icon(Icons.person_outline), label: 'Prijava / registracija'),
         ],
@@ -1554,6 +1557,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
           ),
         ),
         if (isAdmin) ...[
+          Card(child: ListTile(
+            leading: const Icon(Icons.poll_outlined, color: red),
+            title: const Text('Upravljanje anketama'),
+            subtitle: const Text('Kreiranje i zatvaranje anketa'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PollAdminPage())),
+          )),
+          const SizedBox(height: 12),
           Card(
             child: ListTile(
               leading: const Icon(Icons.comment_outlined, color: red),
@@ -1641,6 +1652,151 @@ class _AdminDashboardState extends State<AdminDashboard> {
       ]),
     );
   }
+}
+
+
+class PollsPage extends StatefulWidget {
+  const PollsPage({super.key});
+  @override
+  State<PollsPage> createState() => _PollsPageState();
+}
+class _PollsPageState extends State<PollsPage> {
+  bool loading = true;
+  String? error;
+  List<Map<String,dynamic>> polls = [];
+  final Map<String,int> selected = {}, voted = {};
+  final Map<String,List<int>> totals = {};
+  @override
+  void initState(){super.initState();load();}
+  Future<void> load() async {
+    setState(()=>loading=true);
+    try {
+      final rows=await db.from('polls').select('id,question,options').eq('is_active',true).order('created_at',ascending:false);
+      polls=(rows as List).map((e)=>Map<String,dynamic>.from(e)).toList();
+      for(final p in polls){
+        final id=p['id'].toString();
+        final opts=List<String>.from(p['options'] as List);
+        final raw=await db.from('poll_votes').select('user_id,option_index').eq('poll_id',id);
+        final votes=(raw as List).map((e)=>Map<String,dynamic>.from(e)).toList();
+        final count=List<int>.filled(opts.length,0);
+        for(final v in votes){
+          final i=(v['option_index'] as num).toInt();
+          if(i>=0 && i<count.length) count[i]++;
+          if(db.auth.currentUser?.id==v['user_id']) voted[id]=i;
+        }
+        totals[id]=count;
+      }
+      error=null;
+    }catch(e){error='Ankete nijesu dostupne. Provjerite podešavanje baze: '+e.toString();}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> cast(Map<String,dynamic> p) async {
+    final user=db.auth.currentUser;
+    final id=p['id'].toString();
+    if(user==null){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Za glasanje se prvo prijavite.')));return;}
+    final choice=selected[id];
+    if(choice==null || voted.containsKey(id))return;
+    try{
+      await db.from('poll_votes').insert({'poll_id':id,'user_id':user.id,'option_index':choice});
+      setState(()=>{voted[id]=choice,totals[id]![choice]++});
+    }catch(e){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Glasanje nije uspjelo: '+e.toString())));await load();}
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Ankete')),
+    body:loading?const Center(child:CircularProgressIndicator()):
+      error!=null?Center(child:Padding(padding:const EdgeInsets.all(20),child:Text(error!))):
+      polls.isEmpty?const Center(child:Text('Trenutno nema aktivnih anketa.')):
+      RefreshIndicator(onRefresh:load,child:ListView(padding:const EdgeInsets.all(16),children:[
+        const Text('PITANJE DANA',style:TextStyle(color:red,fontWeight:FontWeight.w900)),
+        ...polls.map((p){
+          final id=p['id'].toString();
+          final opts=List<String>.from(p['options'] as List);
+          final counts=totals[id]??List<int>.filled(opts.length,0);
+          final sum=counts.fold<int>(0,(a,b)=>a+b);
+          final hasVoted=voted.containsKey(id);
+          return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text(p['question'].toString(),style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+            if(!hasVoted)...[
+              ...List.generate(opts.length,(i)=>RadioListTile<int>(
+                contentPadding:EdgeInsets.zero,value:i,groupValue:selected[id],activeColor:red,title:Text(opts[i]),
+                onChanged:(v)=>setState(()=>selected[id]=v!))),
+              SizedBox(width:double.infinity,child:FilledButton(onPressed:()=>cast(p),child:const Text('GLASAJ'))),
+            ]else...[
+              const Text('REZULTATI GLASANJA',style:TextStyle(color:red,fontWeight:FontWeight.bold)),
+              ...List.generate(opts.length,(i){
+                final pct=sum==0?0:(counts[i]*100/sum).round();
+                return Padding(padding:const EdgeInsets.symmetric(vertical:6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Row(children:[Expanded(child:Text(opts[i])),Text(pct.toString()+'% ('+counts[i].toString()+')')]),
+                  LinearProgressIndicator(value:sum==0?0:counts[i]/sum,color:red),
+                ]));
+              }),
+              Text('Ukupno glasova: '+sum.toString()),
+            ],
+          ])));
+        }),
+      ])),
+  );
+}
+
+class PollAdminPage extends StatefulWidget {
+  const PollAdminPage({super.key});
+  @override
+  State<PollAdminPage> createState()=>_PollAdminPageState();
+}
+class _PollAdminPageState extends State<PollAdminPage>{
+  final question=TextEditingController();
+  final options=[TextEditingController(),TextEditingController()];
+  List<Map<String,dynamic>> polls=[];
+  bool loading=true,saving=false;
+  String? error;
+  @override
+  void initState(){super.initState();load();}
+  @override
+  void dispose(){question.dispose();for(final c in options){c.dispose();}super.dispose();}
+  Future<void> load()async{
+    setState(()=>loading=true);
+    try{
+      final rows=await db.from('polls').select('id,question,is_active').order('created_at',ascending:false);
+      polls=(rows as List).map((e)=>Map<String,dynamic>.from(e)).toList();error=null;
+    }catch(e){error='Tabela anketa nije podešena u bazi: '+e.toString();}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  void note(String m)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(m)));
+  Future<void> create()async{
+    final q=question.text.trim();
+    final opts=options.map((c)=>c.text.trim()).where((v)=>v.isNotEmpty).toList();
+    if(q.isEmpty||opts.length<2){note('Unesite pitanje i najmanje dva odgovora.');return;}
+    setState(()=>saving=true);
+    try{
+      await db.from('polls').insert({'question':q,'options':opts,'is_active':true,'created_by':db.auth.currentUser!.id});
+      question.clear();for(final c in options){c.clear();}await load();note('Anketa je objavljena.');
+    }catch(e){note('Objava nije uspjela: '+e.toString());}
+    finally{if(mounted)setState(()=>saving=false);}
+  }
+  Future<void> toggle(Map<String,dynamic> p)async{
+    try{await db.from('polls').update({'is_active':!(p['is_active']==true)}).eq('id',p['id']);await load();}
+    catch(e){note('Izmjena nije uspjela: '+e.toString());}
+  }
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Upravljanje anketama')),
+    body:ListView(padding:const EdgeInsets.all(16),children:[
+      const Text('NOVA ANKETA',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
+      TextField(controller:question,decoration:const InputDecoration(labelText:'Pitanje',border:OutlineInputBorder())),
+      const SizedBox(height:8),
+      ...List.generate(options.length,(i)=>Padding(padding:const EdgeInsets.only(bottom:8),child:TextField(controller:options[i],decoration:InputDecoration(labelText:'Odgovor '+(i+1).toString(),border:const OutlineInputBorder())))),
+      if(options.length<6)TextButton.icon(onPressed:()=>setState(()=>options.add(TextEditingController())),icon:const Icon(Icons.add),label:const Text('Dodaj odgovor')),
+      FilledButton(onPressed:saving?null:create,child:Text(saving?'Objavljivanje...':'Objavi anketu')),
+      const Divider(height:30),
+      const Text('POSTOJEĆE ANKETE',style:TextStyle(fontWeight:FontWeight.w900,fontSize:18)),
+      if(loading)const Center(child:CircularProgressIndicator()) else if(error!=null)Text(error!) else
+      ...polls.map((p)=>Card(child:ListTile(
+        title:Text(p['question'].toString()),subtitle:Text(p['is_active']==true?'Aktivna':'Zatvorena'),
+        trailing:IconButton(onPressed:()=>toggle(p),icon:Icon(p['is_active']==true?Icons.pause_circle:Icons.play_circle)),
+      ))),
+    ]),
+  );
 }
 
 class NewsSearch extends SearchDelegate {

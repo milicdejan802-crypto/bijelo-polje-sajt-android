@@ -259,7 +259,7 @@ class _HomePageState extends State<HomePage> {
       _categoryPage(),
       const MediaPage(video: false),
       const MediaPage(video: true),
-      const PollsPage(),
+      PollsPage(),
       const AuthPage(),
     ];
     return Scaffold(

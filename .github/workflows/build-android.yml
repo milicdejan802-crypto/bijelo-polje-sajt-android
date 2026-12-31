@@ -60,6 +60,12 @@ jobs:
               "role == 'admin'"
           )
 
+          # Poll pages live between the admin dashboard and NewsSearch in main.dart.
+          # Preserve them because the admin-dashboard replacement below would otherwise delete them.
+          poll_start = source.index("class PollsPage extends StatefulWidget {")
+          poll_end = source.index("class NewsSearch extends SearchDelegate {", poll_start)
+          poll_pages = source[poll_start:poll_end]
+
           start = source.index("class AdminDashboard extends StatefulWidget {")
           end = source.index("class NewsSearch extends SearchDelegate {")
 
@@ -727,7 +733,7 @@ jobs:
           }
           '''
 
-          source = source[:start] + replacement + source[end:]
+          source = source[:start] + replacement + "\\n\\n" + poll_pages + source[end:]
 
           def replace_once(old, new, label):
               global source

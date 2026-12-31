@@ -1698,7 +1698,7 @@ class _PollsPageState extends State<PollsPage> {
     if(choice==null || voted.containsKey(id))return;
     try{
       await db.from('poll_votes').insert({'poll_id':id,'user_id':user.id,'option_index':choice});
-      setState(()=>{voted[id]=choice,totals[id]![choice]++});
+      setState(() { voted[id]=choice; totals[id]![choice]++; });
     }catch(e){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Glasanje nije uspjelo: '+e.toString())));await load();}
   }
   @override

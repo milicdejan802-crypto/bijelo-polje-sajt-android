@@ -1676,13 +1676,16 @@ class _PollsPageState extends State<PollsPage> {
       for(final p in polls){
         final id=p['id'].toString();
         final opts=List<String>.from(p['options'] as List);
-        final raw=await db.from('poll_votes').select('user_id,option_index').eq('poll_id',id);
-        final votes=(raw as List).map((e)=>Map<String,dynamic>.from(e)).toList();
+        final raw=await db.rpc('get_poll_results',params:{'target_poll_id':id});
         final count=List<int>.filled(opts.length,0);
-        for(final v in votes){
-          final i=(v['option_index'] as num).toInt();
-          if(i>=0 && i<count.length) count[i]++;
-          if(db.auth.currentUser?.id==v['user_id']) voted[id]=i;
+        for(final row in (raw as List)){
+          final i=(row['option_index'] as num).toInt();
+          if(i>=0 && i<count.length) count[i]=(row['vote_count'] as num).toInt();
+        }
+        final user=db.auth.currentUser;
+        if(user!=null){
+          final mine=await db.from('poll_votes').select('option_index').eq('poll_id',id).eq('user_id',user.id).maybeSingle();
+          if(mine!=null) voted[id]=(mine['option_index'] as num).toInt();
         }
         totals[id]=count;
       }

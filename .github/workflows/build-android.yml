@@ -895,11 +895,11 @@ jobs:
           PROJECT_DIR="$PROJECT_DIR" python - <<'PY'
           import os
           from pathlib import Path
-          manifest = Path(os.environ["PROJECT_DIR"]) / "android/app/src/main/AndroidManifest.xml"
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
           source = manifest.read_text(encoding="utf-8")
           marker = "com.google.firebase.messaging.default_notification_channel_id"
           if marker not in source:
-              metadata = '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="news_updates" />\\n'
+              metadata = '        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="news_updates" />\n'
               if "</application>" not in source:
                   raise SystemExit("Android application manifest block not found")
               source = source.replace("</application>", metadata + "    </application>")

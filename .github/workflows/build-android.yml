@@ -919,26 +919,37 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           import re
+
           p = Path("android/app/build.gradle.kts")
           s = p.read_text(encoding="utf-8")
-          s, n = re.subn(r"(?m)^(\\s*)compileSdk\\s*=\\s*\\d+", r"\\g<1>compileSdk = 37", s, count=1)
+          s, n = re.subn(r"(?m)^(\s*compileSdk\s*=).*?$", r"\g<1> 37", s, count=1)
           if n != 1:
-              raise SystemExit("compileSdk stavka nije pronađena")
+              raise SystemExit("compileSdk linija nije pronađena u " + str(p))
+
           if "isCoreLibraryDesugaringEnabled = true" not in s:
-              match = re.search(r"(?m)^\\s*compileOptions\\s*\\{", s)
-              if match:
-                  s = s[:match.end()] + "\\n        isCoreLibraryDesugaringEnabled = true" + s[match.end():]
+              m = re.search(r"(?m)^\s*compileOptions\s*\{", s)
+              if m:
+                  s = s[:m.end()] + "\n        isCoreLibraryDesugaringEnabled = true" + s[m.end():]
               else:
-                  match = re.search(r"(?m)^android\\s*\\{", s)
-                  if not match:
+                  m = re.search(r"(?m)^android\s*\{", s)
+                  if not m:
                       raise SystemExit("Android Gradle blok nije pronađen")
-                  s = s[:match.end()] + "\\n    compileOptions {\\n        sourceCompatibility = JavaVersion.VERSION_17\\n        targetCompatibility = JavaVersion.VERSION_17\\n        isCoreLibraryDesugaringEnabled = true\\n    }" + s[match.end():]
+                  block = """
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+                  isCoreLibraryDesugaringEnabled = true
+              }
+          """
+                  s = s[:m.end()] + block + s[m.end():]
+
           if "coreLibraryDesugaring(" not in s:
-              s += '\\n\\ndependencies {\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")\\n}\\n'
-          if "checkReleaseBuilds = false" not in s:
-              match = re.search(r"(?m)^android\\s*\\{", s)
-              if match:
-                  s = s[:match.end()] + "\\n    lint {\\n        checkReleaseBuilds = false\\n        abortOnError = false\\n    }" + s[match.end():]
+              m = re.search(r"(?m)^dependencies\s*\{", s)
+              if m:
+                  s = s[:m.end()] + '\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")' + s[m.end():]
+              else:
+                  s += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5") }\n'
+
           p.write_text(s, encoding="utf-8")
           print("compileSdk 37 and core library desugaring configured.")
           PY

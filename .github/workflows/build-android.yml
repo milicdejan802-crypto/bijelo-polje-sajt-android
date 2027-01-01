@@ -1025,13 +1025,13 @@ jobs:
               'signingConfig = signingConfigs.getByName("debug")',
               'signingConfig = signingConfigs.getByName("release")'
           )
-          match = re.search(r'(?m)^(\\s*)(?:getByName\\("release"\\)|release)\\s*\\{', s)
+          match = re.search(r'(?m)^(s*)(?:getByName("release")|release)s*{', s)
           if not match:
               raise SystemExit("Release build type not found in build.gradle.kts")
           block = s[match.end():match.end()+300]
           if 'signingConfig = signingConfigs.getByName("release")' not in block:
               indent = match.group(1) + "    "
-              s = s[:match.end()] + '\\n' + indent + 'signingConfig = signingConfigs.getByName("release")' + s[match.end():]
+              s = s[:match.end()] + '\n' + indent + 'signingConfig = signingConfigs.getByName("release")' + s[match.end():]
           p.write_text(s, encoding="utf-8")
           print("Play upload signing configured.")
           PY

@@ -1075,7 +1075,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bijelopoljesajt-v1.0.8
+          name: bijelopoljesajt-v1.0.9
           path: bijelopoljesajt.apk
           if-no-files-found: error
 

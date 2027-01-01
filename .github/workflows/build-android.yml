@@ -9,6 +9,8 @@ on:
       - 'Bijelo_Polje_Sajt_Dijagnostika.zip'
       - '.github/workflows/build-android.yml'
       - 'bijelopoljesajt-icon-1024-1.png'
+      - 'google-services.json'
+      - 'supabase/**'
 
 permissions:
   contents: write
@@ -16,6 +18,11 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
 
     steps:
       - name: Checkout repository
@@ -888,7 +895,7 @@ jobs:
           project = Path(os.environ["PROJECT_DIR"])
           pubspec = project / "pubspec.yaml"
           source = pubspec.read_text(encoding="utf-8")
-          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.8+9", source, count=1)
+          updated, count = re.subn(r"(?m)^version:\s*.*$", "version: 1.0.9+10", source, count=1)
           if count != 1:
               raise SystemExit("Nije pronađena version stavka u pubspec.yaml")
           pubspec.write_text(updated, encoding="utf-8")
@@ -972,6 +979,63 @@ jobs:
           print("compileSdk 37 and core library desugaring configured.")
           PY
 
+      - name: Configure Play upload signing
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -e
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_STORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=app/upload-keystore.jks
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text(encoding="utf-8")
+          if "val keystoreProperties" not in s:
+              s = s.replace(
+                  "android {",
+                  """val keystoreProperties = java.util.Properties().apply {
+              val keyPropertiesFile = rootProject.file("key.properties")
+              if (keyPropertiesFile.exists()) load(keyPropertiesFile.inputStream())
+          }
+
+          android {""",
+                  1,
+              )
+          if 'create("release")' not in s:
+              s = s.replace(
+                  "android {",
+                  """android {
+              signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties["keyAlias"] as String
+                      keyPassword = keystoreProperties["keyPassword"] as String
+                      storeFile = file(keystoreProperties["storeFile"] as String)
+                      storePassword = keystoreProperties["storePassword"] as String
+                  }
+              }""",
+                  1,
+              )
+          s = s.replace(
+              'signingConfig = signingConfigs.getByName("debug")',
+              'signingConfig = signingConfigs.getByName("release")'
+          )
+          match = re.search(r'(?m)^(\\s*)(?:getByName\\("release"\\)|release)\\s*\\{', s)
+          if not match:
+              raise SystemExit("Release build type not found in build.gradle.kts")
+          block = s[match.end():match.end()+300]
+          if 'signingConfig = signingConfigs.getByName("release")' not in block:
+              indent = match.group(1) + "    "
+              s = s[:match.end()] + '\\n' + indent + 'signingConfig = signingConfigs.getByName("release")' + s[match.end():]
+          p.write_text(s, encoding="utf-8")
+          print("Play upload signing configured.")
+          PY
+
       - name: Build APK
         working-directory: ${{ env.PROJECT_DIR }}
         env:
@@ -983,6 +1047,26 @@ jobs:
           flutter build apk --release \
             --dart-define=SUPABASE_URL="$SUPABASE_URL" \
             --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - name: Build Play Store AAB
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          SUPABASE_URL: https://lyzbuetjuyedeasaqfkf.supabase.co
+          SUPABASE_ANON_KEY: sb_publishable_FTqVVgSgV8QU0PRYDRhIDA_m1XhG1yd
+        run: |
+          flutter build appbundle --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+          cp build/app/outputs/bundle/release/app-release.aab "$GITHUB_WORKSPACE/bijelopoljesajt.aab"
+
+      - name: Upload Play Store AAB
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: bijelopoljesajt-play-v1.0.9
+          path: bijelopoljesajt.aab
+          if-no-files-found: error
 
       - name: Rename APK
         run: |
@@ -998,9 +1082,18 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.8
-          name: Bijelo Polje sajt 1.0.8
+          tag_name: v1.0.9
+          name: Bijelo Polje sajt 1.0.9
           generate_release_notes: true
           files: bijelopoljesajt.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Add AAB to GitHub Release
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.9
+          files: bijelopoljesajt.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
